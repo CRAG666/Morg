@@ -57,6 +57,13 @@ void main() {
     expect(store.reads, 12);
   });
 
+  test('a note saved before the index loads keeps the saved text', () async {
+    index.updated('folder0/note0.norg', '* Saved');
+    await index.refresh();
+    expect(index.notes.value, hasLength(12));
+    expect(title('folder0/note0.norg'), 'Saved');
+  });
+
   test('an unreadable note does not stop the others being indexed', () async {
     store.unreadable.add('folder0/note0.norg');
     await index.refresh();

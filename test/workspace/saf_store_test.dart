@@ -94,7 +94,7 @@ class _FakeDrive {
     bool isDir = false,
   }) {
     final document = _Document(
-      'content://drive/document/${documents.length}',
+      '$_root/document/${documents.length}',
       parent,
       name,
       isDir,
@@ -121,7 +121,7 @@ class _FakeDrive {
 
   _Document _create(String parent, String name, {bool isDir = false}) {
     final document = _Document(
-      'content://drive/document/${documents.length}',
+      '$_root/document/${documents.length}',
       parent,
       name,
       isDir,
@@ -195,6 +195,23 @@ void main() {
     expect(await store.createDirectory('Research'), folder);
     expect(drive.named('Research'), hasLength(1));
   });
+
+  test(
+    'a workspace created in a picked folder opens and keeps notes',
+    () async {
+      final drive = _FakeDrive()..grants.add(_root);
+      final folder = await SafStore(_root).createDirectory('Research');
+      expect(folder, startsWith('$_root/document/'));
+      final workspace = SafStore(folder);
+      expect(await workspace.isReachable(), isTrue);
+      expect(
+        await workspace.create('index.norg', utf8.encode('* Index')),
+        isTrue,
+      );
+      expect(await workspace.read('index.norg'), '* Index');
+      expect(drive.named('index.norg').single.parent, folder);
+    },
+  );
 
   test('a picked folder and folders created in it use its grant', () async {
     final drive = _FakeDrive()..grants.add(_root);

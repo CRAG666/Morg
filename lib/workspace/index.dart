@@ -112,23 +112,23 @@ class WorkspaceIndex {
     return _scanning ??= _scan().whenComplete(() => _scanning = null);
   }
 
+  // A touched note keeps this version until the next scan ends: neither the
+  // cache being loaded nor a read made by a running scan replaces it.
   void updated(String path, String source) {
     _touched.add(path);
-    if (notes.value == null) return;
     _byPath[path] = IndexedNote(
       NoteRef(store, path),
       source,
       parseNorg(source),
     );
     _stamps.remove(path);
-    _publish();
+    if (notes.value != null) _publish();
   }
 
   void removed(String path) {
     _touched.add(path);
-    if (_byPath.remove(path) == null) return;
     _stamps.remove(path);
-    _publish();
+    if (_byPath.remove(path) != null && notes.value != null) _publish();
   }
 
   void _publish() => notes.value = List.unmodifiable(_byPath.values);
@@ -207,7 +207,7 @@ class WorkspaceIndex {
       return;
     }
     for (final (note, blocks) in cached) {
-      _add(note, blocks);
+      if (!_touched.contains(note.$1)) _add(note, blocks);
     }
     _publish();
   }
