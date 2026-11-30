@@ -49,6 +49,11 @@ void main() {
     );
   });
 
+  test('metadata shown inside a code block is not updated', () {
+    const source = '@code norg\n@document.meta\nupdated: old\n@end\n';
+    expect(touchUpdated(source, DateTime(2026)), source);
+  });
+
   test('saving refreshes the updated field of the metadata', () {
     const source = '@document.meta\nupdated: old\n@end\n';
     expect(

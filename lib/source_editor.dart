@@ -110,7 +110,7 @@ class SourceEditor extends StatefulWidget {
   final TextStyle style;
   final TextSpan Function(String text) highlight;
   final bool readOnly;
-  final ValueChanged<String> onDone;
+  final void Function(String original, String text) onDone;
   final LinkCompletions? completions;
 
   @override
@@ -124,10 +124,12 @@ class _SourceEditorState extends State<SourceEditor> {
   );
   final _focus = FocusNode();
   var _done = false;
+  late final String _original;
 
   @override
   void initState() {
     super.initState();
+    _original = widget.source;
     _focus.addListener(() {
       if (!_focus.hasFocus) _finish();
     });
@@ -136,7 +138,7 @@ class _SourceEditorState extends State<SourceEditor> {
   void _finish() {
     if (_done) return;
     _done = true;
-    widget.onDone(_controller.text);
+    widget.onDone(_original, _controller.text);
   }
 
   @override

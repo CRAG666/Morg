@@ -74,6 +74,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   // One at a time, so a slow cloud save never lands after a newer one.
   final _io = Pool(1);
   final _svgs = <NoteRef, Future<Uint8List>>{};
+  String? _onDisk;
   final _view = GlobalKey<NorgDocumentViewState>();
   late MorgConfig _config;
 
@@ -128,11 +129,20 @@ class _DocumentScreenState extends State<DocumentScreen> {
   }
 
   Future<void> _load() async {
+    final shown = _source;
     try {
       final note = widget.note;
-      _show(await _io.withResource(() => note.store.read(note.path)));
+      final source = await _io.withResource(() => note.store.read(note.path));
+      if (!identical(_source, shown)) return;
+      _onDisk = source;
+      _show(source);
     } on FileSystemException catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (!mounted) return;
+      if (_source == null) {
+        setState(() => _error = error);
+      } else {
+        context.notify((l10n) => l10n.couldNotRead('$error'));
+      }
     }
   }
 
@@ -157,6 +167,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
     _show(written);
     WorkspaceIndex.peek(note.store)?.updated(note.path, written);
     await _io.withResource(() => note.store.write(note.path, written));
+    _onDisk = written;
   }
 
   Future<void> _restore(String? Function(String current) step) async {
@@ -176,7 +187,11 @@ class _DocumentScreenState extends State<DocumentScreen> {
   }
 
   Future<void> _save(String edited) async {
-    if (edited != _source) await _write(edited);
+    if (edited != _source) {
+      await _write(edited);
+    } else if (_source != _onDisk) {
+      await _write(edited, record: false);
+    }
   }
 
   Future<void> _replaceLines(SourceRange range, String text) {
@@ -190,6 +205,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
     if (edited == _source) return;
     await _guarded(() => _write(edited));
     if (notice == null || !mounted) return;
+    final announced = _source;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -197,7 +213,11 @@ class _DocumentScreenState extends State<DocumentScreen> {
           content: Text(notice),
           action: SnackBarAction(
             label: context.l10n.undo,
-            onPressed: () => _restore(_history.undo),
+            onPressed: () {
+              if (mounted && identical(_source, announced)) {
+                _restore(_history.undo);
+              }
+            },
           ),
         ),
       );

@@ -10,8 +10,9 @@ final _nestablePrefix = RegExp(r'^(-+|~+|>+)\s+(\([^)]*\)\s+)?');
 
 int _width(String line) => _leading.firstMatch(line)![0]!.length;
 
-List<int?> _targets(List<String> lines, List<Block> blocks) {
+(List<int?>, Set<int>) _targets(List<String> lines, List<Block> blocks) {
   final targets = List<int?>.filled(lines.length, null);
+  final verbatimContent = <int>{};
 
   void set(int line, int indent) {
     if (line >= 0 && line < lines.length) targets[line] = indent;
@@ -41,6 +42,7 @@ List<int?> _targets(List<String> lines, List<Block> blocks) {
     final base = content.map((line) => _width(lines[line])).reduce(min);
     for (final line in content) {
       set(line, column + _width(lines[line]) - base);
+      verbatimContent.add(line);
     }
   }
 
@@ -106,7 +108,7 @@ List<int?> _targets(List<String> lines, List<Block> blocks) {
   }
 
   walk(blocks, 0);
-  return targets;
+  return (targets, verbatimContent);
 }
 
 String reindent(
@@ -117,7 +119,10 @@ String reindent(
   List<Block>? blocks,
 }) {
   final lines = source.split('\n');
-  final targets = _targets(lines, blocks ?? parseNorg(source));
+  final (targets, verbatimContent) = _targets(
+    lines,
+    blocks ?? parseNorg(source),
+  );
   for (
     var line = start;
     line < min(end ?? lines.length, lines.length);
@@ -127,7 +132,12 @@ String reindent(
     if (target == null || lines[line].trim().isEmpty) continue;
     final current = _width(lines[line]);
     if (target == current || (!dedentExcess && target < current)) continue;
-    lines[line] = ' ' * target + lines[line].substring(current);
+    // Code keeps its own indentation characters (e.g. tabs in a Makefile); it is only shifted.
+    lines[line] = !verbatimContent.contains(line)
+        ? ' ' * target + lines[line].substring(current)
+        : target > current
+        ? ' ' * (target - current) + lines[line]
+        : lines[line].substring(current - target);
   }
   return lines.join('\n');
 }

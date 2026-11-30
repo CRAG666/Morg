@@ -53,4 +53,11 @@ void main() {
     const after = '* A\ntext left alone\n* B\nnew';
     expect(reindentChanges(before, after), '* A\ntext left alone\n* B\n  new');
   });
+
+  test('code keeps its tabs when it is shifted', () {
+    expect(
+      reindent('* H\n@code make\nall:\n\tgcc main.c\n@end'),
+      '* H\n  @code make\n  all:\n  \tgcc main.c\n  @end',
+    );
+  });
 }

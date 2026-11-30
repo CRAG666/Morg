@@ -104,23 +104,32 @@ _Element? _elementAt(List<Block> blocks, int line) {
 
 String? changeLevel(String source, List<Block> blocks, int line, int delta) {
   final lines = source.split('\n');
-  final (pattern, start, end) = switch (_elementAt(blocks, line)) {
+  final (pattern, start, targets) = switch (_elementAt(blocks, line)) {
     _HeadingElement(:final heading) => (
       _headingPrefix,
       heading.line,
-      subtreeEnd(heading),
+      [
+        for (final nested in headingsOf([heading])) nested.line,
+      ],
     ),
     final _ItemElement element => (
       _itemPrefix,
-      element.span.$1,
-      element.span.$2,
+      element.item.line,
+      [
+        for (
+          var index = element.index;
+          index <= element.lastDescendant;
+          index++
+        )
+          element.items[index].line,
+      ],
     ),
-    null => (null, 0, 0),
+    null => (null, 0, const <int>[]),
   };
   if (pattern == null) return null;
   final ownLevel = pattern.firstMatch(lines[start])![2]!.length;
   if (ownLevel + delta < 1) return null;
-  for (var index = start; index < end; index++) {
+  for (final index in targets) {
     lines[index] = lines[index].replaceFirstMapped(pattern, (match) {
       final marker = match[2]!;
       final level = max(1, marker.length + delta);

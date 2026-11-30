@@ -42,7 +42,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final source = _controller.text;
     try {
       await widget.onSave(source);
-      setState(() => _saved = source);
+      if (mounted) setState(() => _saved = source);
     } on FileSystemException catch (error) {
       if (mounted) context.notify((l10n) => l10n.saveFailed('$error'));
     } finally {

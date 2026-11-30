@@ -363,7 +363,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
                   highlight: (text) => _rawSpans(text),
                   readOnly: widget.onEdit == null,
                   completions: widget.completions,
-                  onDone: (text) => _commit(range, _sourceOf(range), text),
+                  onDone: (original, text) => _commit(range, original, text),
                 )
               : _swipeable(
                   row,

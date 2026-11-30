@@ -23,6 +23,14 @@ void main() {
     ]);
   });
 
+  test('changing a heading level leaves code in its subtree alone', () {
+    const code = '* A\n  @code c\n  /*\n   * comment\n   */\n  @end\n** B';
+    expect(
+      changeLevel(code, parseNorg(code), 0, 1),
+      '** A\n  @code c\n  /*\n   * comment\n   */\n  @end\n*** B',
+    );
+  });
+
   test('a first-level heading cannot be promoted', () {
     expect(changeLevel(source, blocks, 0, -1), isNull);
   });

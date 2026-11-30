@@ -198,7 +198,17 @@ String _withSegments(
 
 String touchUpdated(String source, DateTime now) {
   final lines = source.split('\n');
-  final start = lines.indexWhere((line) => line.trim() == '@document.meta');
+  var start = -1;
+  for (var index = 0; index < lines.length && start < 0; index++) {
+    final tag = lines[index].trim();
+    if (tag == '@document.meta') {
+      start = index;
+    } else if (tag.startsWith('@') && tag != '@end') {
+      while (index + 1 < lines.length && lines[index + 1].trim() != '@end') {
+        index++;
+      }
+    }
+  }
   if (start < 0) return source;
   for (var index = start + 1; index < lines.length; index++) {
     if (lines[index].trim() == '@end') break;
