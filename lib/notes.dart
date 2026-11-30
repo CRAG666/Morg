@@ -110,15 +110,20 @@ Future<bool> deleteNote(BuildContext context, NoteRef ref) async {
     await ref.store.delete(ref.path);
     WorkspaceIndex.peek(ref.store)?.removed(ref.path);
     noteChanges.value++;
-    messenger
+    void offerUndo(String message) => messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(l10n.noteDeleted(ref.name)),
+          content: Text(message),
           action: SnackBarAction(
             label: l10n.undo,
             onPressed: () async {
-              await ref.store.writeBytes(ref.path, bytes);
+              try {
+                await ref.store.writeBytes(ref.path, bytes);
+              } on FileSystemException catch (error) {
+                offerUndo(l10n.saveFailed('$error'));
+                return;
+              }
               WorkspaceIndex.peek(ref.store)
                   ?.updated(ref.path, utf8.decode(bytes, allowMalformed: true));
               noteChanges.value++;
@@ -126,6 +131,7 @@ Future<bool> deleteNote(BuildContext context, NoteRef ref) async {
           ),
         ),
       );
+    offerUndo(l10n.noteDeleted(ref.name));
     return true;
   } on FileSystemException catch (error) {
     messenger.showSnackBar(

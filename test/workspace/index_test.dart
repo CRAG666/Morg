@@ -11,10 +11,14 @@ class CountingStore extends LocalStore {
   CountingStore(super.root);
 
   var reads = 0;
+  final unreadable = <String>{};
 
   @override
   Future<Uint8List> readBytes(String path) {
     reads++;
+    if (unreadable.contains(path)) {
+      throw FileSystemException('Not available offline', path);
+    }
     return super.readBytes(path);
   }
 }
@@ -51,6 +55,15 @@ void main() {
     await index.refresh();
     expect(index.notes.value, hasLength(12));
     expect(store.reads, 12);
+  });
+
+  test('an unreadable note does not stop the others being indexed', () async {
+    store.unreadable.add('folder0/note0.norg');
+    await index.refresh();
+    expect(index.notes.value, hasLength(11));
+    store.unreadable.clear();
+    await index.refresh();
+    expect(index.notes.value, hasLength(12));
   });
 
   test('later scans read only what changed', () async {

@@ -49,10 +49,19 @@ class _FakeDrive {
   final grants = <String>{};
 
   Future<Object?> _documents(MethodCall call) async {
-    final uri = (call.arguments as Map<Object?, Object?>)['uri'];
+    final arguments = call.arguments as Map<Object?, Object?>;
+    final uri = arguments['uri']! as String;
+    _Document document() => documents.firstWhere((d) => d.uri == uri);
     return switch (call.method) {
       'awaitChildren' => _fetch(uri),
-      'read' => documents.firstWhere((document) => document.uri == uri).bytes,
+      'read' => document().bytes,
+      'name' => document().name,
+      'delete' => documents.remove(document()),
+      'createDirectory' => _create(
+        uri,
+        arguments['name']! as String,
+        isDir: true,
+      ).uri,
       _ => throw MissingPluginException(call.method),
     };
   }

@@ -59,6 +59,8 @@ typedef _Cached = (String path, int? modified, int? size, String source);
 bool _ignored(NoteEntry entry) =>
     entry.name.startsWith('.') || entry.name.contains('.sync-conflict-');
 
+// An unreadable subfolder or note (e.g. a cloud file that cannot be fetched now)
+// is skipped, so it does not stop the rest of the workspace from being indexed.
 Future<List<NoteEntry>> _norgEntries(
   NoteFolder store,
   Pool pool, [
@@ -68,7 +70,11 @@ Future<List<NoteEntry>> _norgEntries(
   final nested = await Future.wait([
     for (final entry in entries)
       if (entry.isDirectory && !_ignored(entry))
-        _norgEntries(store, pool, entry.path),
+        _norgEntries(
+          store,
+          pool,
+          entry.path,
+        ).onError<FileSystemException>((_, _) => const []),
   ]);
   return [
     for (final entry in entries)
@@ -107,6 +113,7 @@ class WorkspaceIndex {
   }
 
   void updated(String path, String source) {
+    _touched.add(path);
     if (notes.value == null) return;
     _byPath[path] = IndexedNote(
       NoteRef(store, path),
@@ -114,7 +121,6 @@ class WorkspaceIndex {
       parseNorg(source),
     );
     _stamps.remove(path);
-    _touched.add(path);
     _publish();
   }
 
@@ -160,17 +166,19 @@ class WorkspaceIndex {
         );
         final sources = await Future.wait([
           for (final entry in group)
-            pool.withResource(() => store.read(entry.path)),
+            pool
+                .withResource<String?>(() => store.read(entry.path))
+                .onError<FileSystemException>((_, _) => null),
         ]);
         final parsed = await compute(_parseAll, sources);
         for (final (index, entry) in group.indexed) {
-          if (_touched.contains(entry.path)) continue;
+          if (sources[index] == null || _touched.contains(entry.path)) continue;
           _add((
             entry.path,
             entry.modified,
             entry.size,
-            sources[index],
-          ), parsed[index]);
+            sources[index]!,
+          ), parsed[index]!);
         }
         _publish();
       }
@@ -218,8 +226,8 @@ class WorkspaceIndex {
   }
 }
 
-List<List<Block>> _parseAll(List<String> sources) => [
-  for (final source in sources) parseNorg(source),
+List<List<Block>?> _parseAll(List<String?> sources) => [
+  for (final source in sources) source == null ? null : parseNorg(source),
 ];
 
 List<(_Cached, List<Block>)>? _decodeCache(String json) {

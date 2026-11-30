@@ -39,4 +39,30 @@ void main() {
     await settle(tester);
     expect(find.text('launch party'), findsOneWidget);
   });
+
+  testWidgets('a task changed elsewhere is not saved over', (tester) async {
+    const changed = '* ( ) Old task\n* ( ) Added in Neovim\n';
+    final notes = MemoryStore('stale', {'a.norg': '* ( ) Old task\n'});
+    await pumpApp(
+      tester,
+      FindScreen(
+        workspace: Workspace('stale', notes),
+        initialTab: FindTab.tasks,
+      ),
+    );
+    await tester.runAsync(() => notes.write('a.norg', changed));
+    final status = find.descendant(
+      of: find.widgetWithText(ListTile, 'Old task'),
+      matching: find.byType(GestureDetector),
+    );
+    await tester.tap(status.last);
+    await settle(tester);
+    expect(await tester.runAsync(() => notes.read('a.norg')), changed);
+    expect(find.textContaining('was not applied'), findsOneWidget);
+    await tester.tap(status.last);
+    await settle(tester);
+    final saved = (await tester.runAsync(() => notes.read('a.norg')))!;
+    expect(saved, isNot(changed));
+    expect(saved, contains('Added in Neovim'));
+  });
 }

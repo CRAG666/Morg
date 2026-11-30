@@ -16,6 +16,9 @@ const _provider = MethodChannel('dev.morg/documents');
 Future<Uint8List> _read(String uri) async =>
     (await _provider.invokeMethod<Uint8List>('read', {'uri': uri}))!;
 
+Future<String> _mkdir(String parent, String name) async => (await _provider
+    .invokeMethod<String>('createDirectory', {'uri': parent, 'name': name}))!;
+
 class SafStore implements NoteFolder {
   SafStore(this.treeUri);
 
@@ -60,14 +63,22 @@ class SafStore implements NoteFolder {
     }
   });
 
-  Future<String> createDirectory(String name) =>
-      _saf(name, () async => (await _util.mkdirp(treeUri, [name])).uri);
+  Future<String> createDirectory(String name) => _saf(
+    name,
+    () => _creating.withResource(
+      () async =>
+          await _find([name]) ?? (_known[name] = await _mkdir(treeUri, name)),
+    ),
+  );
 
   @override
   Future<String> label() => _labels.putIfAbsent(treeUri, () async {
-    final folder = await _saf(treeUri, () => _util.stat(treeUri, true));
+    final name = await _saf(
+      treeUri,
+      () => _provider.invokeMethod<String>('name', {'uri': treeUri}),
+    );
     final provider = _providers[Uri.parse(treeUri).authority];
-    return [?provider, ?folder?.name].join(' · ').ifEmpty(location);
+    return [?provider, ?name].join(' · ').ifEmpty(location);
   });
 
   List<String> _segments(String path) =>
@@ -106,19 +117,14 @@ class SafStore implements NoteFolder {
       await _find(_segments(path)) ??
       (throw FileSystemException('Not found in the cloud folder', path));
 
+  // Callers looked the path up first, so every existing parent folder is known.
   Future<void> _createFile(List<String> segments, Uint8List bytes) async {
-    final parents = segments.sublist(0, segments.length - 1);
     var directory = treeUri;
-    var depth = 0;
-    while (depth < parents.length) {
-      final known = _known[_key(parents.sublist(0, depth + 1))];
-      if (known == null) break;
-      directory = known;
-      depth++;
-    }
-    if (depth < parents.length) {
-      directory = (await _util.mkdirp(directory, parents.sublist(depth))).uri;
-      _known[_key(parents)] = directory;
+    for (var depth = 1; depth < segments.length; depth++) {
+      directory = _known[_key(segments.sublist(0, depth))] ??= await _mkdir(
+        directory,
+        segments[depth - 1],
+      );
     }
     final file = await _stream.writeFileBytes(
       directory,
@@ -170,7 +176,7 @@ class SafStore implements NoteFolder {
 
   @override
   Future<void> delete(String path) => _saf(path, () async {
-    await _util.delete(await _uri(path), false);
+    await _provider.invokeMethod<bool>('delete', {'uri': await _uri(path)});
     _known.remove(p.posix.normalize(path));
   });
 
@@ -198,7 +204,6 @@ class SafFileStore implements NoteStore {
   final String fileUri;
   final String fileName;
   final _stream = SafStream();
-  final _util = SafUtil();
 
   @override
   String get id => 'saf-file:$fileUri';
@@ -239,7 +244,10 @@ class SafFileStore implements NoteStore {
   @override
   Future<void> delete(String path) async {
     _check(path);
-    await _saf(path, () => _util.delete(fileUri, false));
+    await _saf(
+      path,
+      () => _provider.invokeMethod<bool>('delete', {'uri': fileUri}),
+    );
   }
 
   @override

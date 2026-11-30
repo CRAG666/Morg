@@ -1,6 +1,7 @@
 package dev.morg.morg
 
 import android.database.ContentObserver
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import io.flutter.embedding.android.FlutterActivity
@@ -19,10 +20,13 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.morg/documents")
             .setMethodCallHandler { call, result ->
                 val uri = Uri.parse(call.argument<String>("uri"))
-                val action: () -> Any =
+                val action: () -> Any? =
                     when (call.method) {
                         "awaitChildren" -> { -> awaitChildren(uri) }
                         "read" -> { -> read(uri) }
+                        "name" -> { -> displayName(uri) }
+                        "delete" -> { -> DocumentsContract.deleteDocument(contentResolver, document(uri)) }
+                        "createDirectory" -> { -> createDirectory(uri, call.argument<String>("name")!!) }
                         else -> return@setMethodCallHandler result.notImplemented()
                     }
                 io.execute {
@@ -41,6 +45,25 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    // Provider calls are IPC (and may hit the network), so none of them runs on the UI thread,
+    // where saf_util sends some of its own.
+    private fun document(uri: Uri): Uri =
+        if (DocumentsContract.isDocumentUri(this, uri)) {
+            uri
+        } else {
+            DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+        }
+
+    private fun displayName(uri: Uri): String? =
+        contentResolver
+            .query(document(uri), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    private fun createDirectory(parent: Uri, name: String): String =
+        DocumentsContract
+            .createDocument(contentResolver, document(parent), DocumentsContract.Document.MIME_TYPE_DIR, name)
+            ?.toString() ?: throw FileNotFoundException("Could not create $name in $parent")
+
     // Cloud providers such as Google Drive may download the file before the first byte arrives,
     // so this never runs on the Flutter UI thread (saf_stream's readFileBytes does, through JNI).
     private fun read(document: Uri): ByteArray =
@@ -50,16 +73,12 @@ class MainActivity : FlutterActivity() {
     // Cloud providers such as Google Drive answer from a cache and set EXTRA_LOADING while
     // they fetch the real listing, then notify the cursor's URI. DocumentsUI waits for that.
     private fun awaitChildren(directory: Uri): Boolean {
-        val id =
-            if (DocumentsContract.isDocumentUri(this, directory)) {
-                DocumentsContract.getDocumentId(directory)
-            } else {
-                DocumentsContract.getTreeDocumentId(directory)
-            }
+        val id = DocumentsContract.getDocumentId(document(directory))
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(directory, id)
         val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        fun Cursor.loading() = extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
         contentResolver.query(children, projection, null, null, null)?.use { cursor ->
-            if (cursor.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) != true) return false
+            if (!cursor.loading()) return false
             val loaded = CountDownLatch(1)
             val observer =
                 object : ContentObserver(null) {
@@ -67,7 +86,10 @@ class MainActivity : FlutterActivity() {
                 }
             contentResolver.registerContentObserver(cursor.notificationUri ?: children, true, observer)
             try {
-                return loaded.await(LOADING_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                // The fetch may have finished before the observer was registered.
+                val stillLoading =
+                    contentResolver.query(children, projection, null, null, null)?.use { it.loading() } ?: false
+                return !stillLoading || loaded.await(LOADING_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             } finally {
                 contentResolver.unregisterContentObserver(observer)
             }

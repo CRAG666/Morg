@@ -123,10 +123,17 @@ class _FindScreenState extends State<FindScreen> {
   );
 
   Future<void> _edit(IndexedNote note, SourceEdit edit) async {
-    final source = touchUpdated(edit(note.source), DateTime.now());
+    final NoteRef(:store, :path) = note.ref;
     try {
-      await note.ref.store.write(note.ref.path, source);
-      _index.updated(note.ref.path, source);
+      final current = await store.read(path);
+      if (current != note.source) {
+        _index.updated(path, current);
+        if (mounted) context.notify((l10n) => l10n.editNotApplied);
+        return;
+      }
+      final source = touchUpdated(edit(current), DateTime.now());
+      await store.write(path, source);
+      _index.updated(path, source);
     } on FileSystemException catch (error) {
       if (mounted) context.notify((l10n) => l10n.saveFailed('$error'));
     }
