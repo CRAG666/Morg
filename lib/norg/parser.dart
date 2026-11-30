@@ -209,7 +209,8 @@ class _BlockParser {
             if (pos < lines.length &&
                 current.isNotEmpty &&
                 !_isBlockStart(current))
-              Paragraph(parseInline(_paragraphText())),
+              Paragraph(parseInline(_paragraphText()))
+                ..range = SourceRange(bodyStart, offset + pos),
           ];
     return marker[0] == r'$'
         ? Definition(parseInline(title), content, ranged: isRanged, task: task)

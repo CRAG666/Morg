@@ -118,7 +118,8 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   final _collapsed = <int>{};
   int? _narrowed;
   final _recognizers = <Object, TapGestureRecognizer>{};
-  late List<String> _lines = widget.source.split('\n');
+  // Set in initState, not lazily: didUpdateWidget compares it with the new lines.
+  late List<String> _lines;
   late DocumentTargets _targets = DocumentTargets(widget.blocks);
   int? _revealed;
   var _reveals = 0;
@@ -135,6 +136,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   @override
   void initState() {
     super.initState();
+    _lines = widget.source.split('\n');
     if (widget.initialLocation case final location?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(location));
     }
@@ -151,6 +153,16 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       final lines = widget.source.split('\n');
       _revealed = switch (_revealed) {
         final line? => _movedLine(_lines, lines, line),
+        null => null,
+      };
+      final collapsed = [
+        for (final line in _collapsed) ?_followedLine(_lines, lines, line),
+      ];
+      _collapsed
+        ..clear()
+        ..addAll(collapsed);
+      _narrowed = switch (_narrowed) {
+        final line? => _followedLine(_lines, lines, line),
         null => null,
       };
       _lines = lines;
@@ -720,7 +732,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
         children: [
           Text(
             '${[for (var level = 1; level <= line.level; level++) iconForLevel(_style.icons.quoteIcons, level)].join()} ',
-            style: _style.group('@neorg.quotes.${line.level}.prefix'),
+            style: _style.group('@neorg.quotes.${min(line.level, 6)}.prefix'),
           ),
           Expanded(
             child: Text.rich(
@@ -729,7 +741,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
                   if (line.task case final task?) ..._taskSpans(task, null),
                   _inlines.spans(
                     line.content,
-                    _style.group('@neorg.quotes.${line.level}.content'),
+                    _style.group('@neorg.quotes.${min(line.level, 6)}.content'),
                   ),
                 ],
               ),
@@ -815,9 +827,13 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       _style.base,
       _style.theme.codeTheme(_style.base),
     );
-    codeHighlighter
-        .highlight(code: code.code, language: language)
-        .render(renderer);
+    final result = codeHighlighter.highlight(
+      code: code.code,
+      language: language,
+    );
+    // After an internal tokenizer error the result is cut short; plain text shows all of it.
+    if (result.errorRaised != null) return null;
+    result.render(renderer);
     return renderer.span;
   }
 
@@ -886,6 +902,8 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
     final children = _blocks(block.children);
     if (block.name != 'details') return _column(children);
     return ExpansionTile(
+      // Open or closed stays with this block's text, not with its position in the list.
+      key: PageStorageKey(_sourceOf(block.range)),
       title: Text(block.params.isEmpty ? 'details' : block.params),
       textColor: _style.theme.foreground,
       collapsedTextColor: _style.theme.foreground,
@@ -987,19 +1005,37 @@ class _PrefixLongPress extends LongPressGestureRecognizer {
       event.localPosition.dx <= zoneEnd && super.isPointerAllowed(event);
 }
 
-int? _movedLine(List<String> before, List<String> after, int line) {
+// Lines equal at the start and at the end of both versions; between them is what changed.
+(int, int) _unchanged(List<String> before, List<String> after) {
   final shortest = min(before.length, after.length);
   var prefix = 0;
   while (prefix < shortest && before[prefix] == after[prefix]) {
     prefix++;
   }
-  if (line < prefix) return line;
   var suffix = 0;
   while (suffix < shortest - prefix &&
       before[before.length - 1 - suffix] == after[after.length - 1 - suffix]) {
     suffix++;
   }
+  return (prefix, suffix);
+}
+
+int? _movedLine(List<String> before, List<String> after, int line) {
+  final (prefix, suffix) = _unchanged(before, after);
+  if (line < prefix) return line;
   return line >= before.length - suffix
       ? line + after.length - before.length
       : null;
+}
+
+// Like _movedLine, but a line inside the changed part (e.g. a heading that was
+// moved) is found again by its text when that text appears there exactly once.
+int? _followedLine(List<String> before, List<String> after, int line) {
+  if (_movedLine(before, after, line) case final moved?) return moved;
+  final (prefix, suffix) = _unchanged(before, after);
+  final matches = [
+    for (var index = prefix; index < after.length - suffix; index++)
+      if (after[index] == before[line]) index,
+  ];
+  return matches.length == 1 ? matches.single : null;
 }

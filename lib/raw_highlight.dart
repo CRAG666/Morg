@@ -7,10 +7,12 @@ import 'norg/parser.dart';
 import 'norg/targets.dart';
 import 'theme/norg_theme.dart';
 
+// dotAll: a CRLF line keeps its final \r, which "." would not match.
 final _detached = RegExp(
   r'^(\s*)(\*+|-+|~+|>+|\$\$?|\^\^?)(\s+)(\([^)]*\)\s+)?(.*)$',
+  dotAll: true,
 );
-final _tag = RegExp(r'^(\s*)([@|=#+.][\w.\-]+)(.*)$');
+final _tag = RegExp(r'^(\s*)([@|=#+.][\w.\-]+)(.*)$', dotAll: true);
 final _delimiterLine = RegExp(r'^\s*(-{2,}|={2,}|_{2,})\s*$');
 
 const todoGroups = {

@@ -29,4 +29,11 @@ void main() {
   test('locations list linkable places in order', () {
     expect(targets.locations, ['* Top', '** Inner Title', r'$ Term', '^ Note']);
   });
+
+  test('a target in a one-line definition body points to its line', () {
+    final blocks = parseNorg(
+      'intro\n\n\$ term\n  see <here>\n\nlater {# here}\n',
+    );
+    expect(DocumentTargets(blocks).lineOf('# here'), 3);
+  });
 }

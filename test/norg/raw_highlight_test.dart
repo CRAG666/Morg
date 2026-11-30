@@ -11,4 +11,24 @@ void main() {
       expect(highlighter.highlight(source).toPlainText(), source);
     });
   }
+
+  test('CRLF lines keep their colors', () {
+    const red = Color(0xFFFF0000);
+    final colored = RawHighlighter(
+      NorgTheme({
+        '@neorg.headings.1.prefix': const NorgHighlight(foreground: red),
+      }),
+      const TextStyle(),
+    );
+    Color? marker(String text) {
+      Color? found;
+      colored.highlight(text).visitChildren((span) {
+        if (span is TextSpan && span.text == '*') found ??= span.style?.color;
+        return true;
+      });
+      return found;
+    }
+
+    expect(marker('* Title\r\nx'), red);
+  });
 }
