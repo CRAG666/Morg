@@ -165,12 +165,16 @@ class SettingsStore {
     return settings;
   }
 
-  Future<List<String>> themeNames() async {
+  Future<List<String>>? _themeNames;
+
+  Future<List<String>> themeNames() => _themeNames ??= _listThemes();
+
+  Future<List<String>> _listThemes() async {
     final imported = _themesDirectory;
     return {
       ..._bundledThemes,
       if (imported != null && await imported.exists())
-        for (final entity in imported.listSync())
+        await for (final entity in imported.list())
           if (entity.path.endsWith('.json'))
             p.basenameWithoutExtension(entity.path),
     }.toList()..sort();
@@ -184,6 +188,7 @@ class SettingsStore {
     }
     await themes.create(recursive: true);
     await File(p.join(themes.path, '${theme.name}.json')).writeAsString(source);
+    _themeNames = null;
     return theme.name;
   }
 

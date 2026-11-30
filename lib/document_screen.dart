@@ -73,6 +73,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   final _history = EditHistory();
   // One at a time, so a slow cloud save never lands after a newer one.
   final _io = Pool(1);
+  final _svgs = <NoteRef, Future<Uint8List>>{};
   final _view = GlobalKey<NorgDocumentViewState>();
   late MorgConfig _config;
 
@@ -265,7 +266,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
     if (ref == null) return null;
     if (!isSvg) return Image(image: StoreImage(ref));
     return FutureBuilder(
-      future: ref.store.readBytes(ref.path),
+      future: _svgs.putIfAbsent(ref, () => ref.store.readBytes(ref.path)),
       builder: (context, snapshot) => snapshot.hasData
           ? svgFromBytes(snapshot.data!)
           : const SizedBox.shrink(),

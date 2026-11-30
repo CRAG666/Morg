@@ -58,7 +58,7 @@
   "invalidFile": "Archivo inválido: {error}",
   "themeSystem": "Tema del sistema",
   "addWorkspace": "Añadir workspace",
-  "noWorkspaces": "Aún no hay workspaces. Toca «Añadir workspace» y elige la carpeta de tus notas.",
+  "noWorkspaces": "Aún no hay workspaces. Toca «Añadir workspace» para crear uno o elegir la carpeta de tus notas.",
   "browseFiles": "Explorar archivos",
   "changeFolder": "Cambiar carpeta",
   "rename": "Renombrar",
@@ -154,5 +154,12 @@
   "appDescription": "Visor y editor móvil de notas Norg (Neorg).",
   "developedBy": "Desarrollado por {name}",
   "sourceCode": "Código fuente",
-  "reportProblem": "Reportar un problema"
+  "reportProblem": "Reportar un problema",
+  "newWorkspace": "Nuevo workspace",
+  "newWorkspaceHint": "nombre de la carpeta; después elige dónde crearla",
+  "newWorkspaceLocation": "Dónde crear el workspace",
+  "existingFolder": "Carpeta existente",
+  "createFailed": "No se pudo crear: {error}",
+  "workspaceExists": "Ya existe un workspace llamado {name}",
+  "workspaceNameSlash": "Un nombre de workspace no puede contener «/»"
 }

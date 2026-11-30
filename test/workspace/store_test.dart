@@ -53,7 +53,7 @@ void main() {
     final store = LocalStore(
       Directory('${Directory.systemTemp.path}/morg-none'),
     );
-    expect(store.missing, isTrue);
+    expect(await store.isMissing(), isTrue);
     expect(await store.isReachable(), isFalse);
   });
 

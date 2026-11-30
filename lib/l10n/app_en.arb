@@ -151,7 +151,7 @@
   },
   "themeSystem": "System theme",
   "addWorkspace": "Add workspace",
-  "noWorkspaces": "No workspaces yet. Tap “Add workspace” and choose the folder of your notes.",
+  "noWorkspaces": "No workspaces yet. Tap “Add workspace” to create one or to choose the folder of your notes.",
   "browseFiles": "Browse files",
   "changeFolder": "Change folder",
   "rename": "Rename",
@@ -352,5 +352,26 @@
     }
   },
   "sourceCode": "Source code",
-  "reportProblem": "Report a problem"
+  "reportProblem": "Report a problem",
+  "newWorkspace": "New workspace",
+  "newWorkspaceHint": "folder name; next, choose where to create it",
+  "newWorkspaceLocation": "Where to create the workspace",
+  "existingFolder": "Existing folder",
+  "createFailed": "Could not create: {error}",
+  "@createFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceExists": "A workspace named {name} already exists",
+  "@workspaceExists": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "workspaceNameSlash": "A workspace name cannot contain “/”"
 }

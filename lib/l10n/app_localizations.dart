@@ -449,7 +449,7 @@ abstract class AppLocalizations {
   /// No description provided for @noWorkspaces.
   ///
   /// In en, this message translates to:
-  /// **'No workspaces yet. Tap “Add workspace” and choose the folder of your notes.'**
+  /// **'No workspaces yet. Tap “Add workspace” to create one or to choose the folder of your notes.'**
   String get noWorkspaces;
 
   /// No description provided for @browseFiles.
@@ -1027,6 +1027,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Report a problem'**
   String get reportProblem;
+
+  /// No description provided for @newWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'New workspace'**
+  String get newWorkspace;
+
+  /// No description provided for @newWorkspaceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'folder name; next, choose where to create it'**
+  String get newWorkspaceHint;
+
+  /// No description provided for @newWorkspaceLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Where to create the workspace'**
+  String get newWorkspaceLocation;
+
+  /// No description provided for @existingFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Existing folder'**
+  String get existingFolder;
+
+  /// No description provided for @createFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not create: {error}'**
+  String createFailed(String error);
+
+  /// No description provided for @workspaceExists.
+  ///
+  /// In en, this message translates to:
+  /// **'A workspace named {name} already exists'**
+  String workspaceExists(String name);
+
+  /// No description provided for @workspaceNameSlash.
+  ///
+  /// In en, this message translates to:
+  /// **'A workspace name cannot contain “/”'**
+  String get workspaceNameSlash;
 }
 
 class _AppLocalizationsDelegate

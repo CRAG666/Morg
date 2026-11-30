@@ -46,6 +46,7 @@ class _FakeDrive {
   final staleLookups = <String>{};
   final failingWrites = <String>{};
   final notFetched = <String>{};
+  final grants = <String>{};
 
   Future<Object?> _documents(MethodCall call) async {
     final uri = (call.arguments as Map<Object?, Object?>)['uri'];
@@ -116,6 +117,8 @@ class _FakeDrive {
     final uri = arguments['uri']! as String;
     final names = (arguments['names'] as List<Object?>?)?.cast<String>();
     switch (call.method) {
+      case 'hasPersistedPermission':
+        return grants.contains(uri);
       case 'list':
         return [
           for (final document in documents)
@@ -166,6 +169,23 @@ class _FakeDrive {
 }
 
 void main() {
+  test('a new folder is created once inside the picked one', () async {
+    final drive = _FakeDrive();
+    final store = SafStore(_root);
+    final folder = await store.createDirectory('Research');
+    expect(await store.createDirectory('Research'), folder);
+    expect(drive.named('Research'), hasLength(1));
+  });
+
+  test('a folder inside a picked one uses the picked folder grant', () async {
+    final drive = _FakeDrive()..grants.add(_root);
+    final folder = SafStore('$_root/document/research');
+    expect(folder.grantUri, _root);
+    expect(await folder.isReachable(), isTrue);
+    drive.grants.clear();
+    expect(await folder.isReachable(), isFalse);
+  });
+
   test('reading a note returns its document contents', () async {
     final drive = _FakeDrive();
     final index = drive.add('index.norg');

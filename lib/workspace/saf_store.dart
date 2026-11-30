@@ -44,18 +44,24 @@ class SafStore implements NoteFolder {
   bool get remote => true;
 
   @override
-  bool get missing => false;
+  Future<bool> isMissing() async => false;
+
+  // A folder created inside a picked folder is a document of that tree: the grant is the tree's.
+  String get grantUri => treeUri.split('/document/').first;
 
   @override
   Future<bool> isReachable() =>
-      _util.hasPersistedPermission(treeUri, checkWrite: true);
+      _util.hasPersistedPermission(grantUri, checkWrite: true);
 
   @override
   Future<void> release() => _saf(treeUri, () async {
-    if (await _util.hasPersistedPermission(treeUri)) {
-      await _util.releasePersistedPermission(treeUri, write: true);
+    if (await _util.hasPersistedPermission(grantUri)) {
+      await _util.releasePersistedPermission(grantUri, write: true);
     }
   });
+
+  Future<String> createDirectory(String name) =>
+      _saf(name, () async => (await _util.mkdirp(treeUri, [name])).uri);
 
   @override
   Future<String> label() => _labels.putIfAbsent(treeUri, () async {

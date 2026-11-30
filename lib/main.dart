@@ -125,10 +125,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _push(DocumentScreen(note: NoteRef(MemoryStore('Neorg', docs), document)));
   }
 
-  Future<String?> _pickFolder({String? initialUri}) async {
+  Future<String?> _pickFolder({String? initialUri, String? title}) async {
     if (!_isAndroid) {
       return FilePicker.getDirectoryPath(
-        dialogTitle: context.l10n.addWorkspace,
+        dialogTitle: title ?? context.l10n.addWorkspace,
       );
     }
     final folder = await _saf.pickDirectory(
@@ -144,21 +144,86 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<String?> _askName({
     required String initial,
     required String confirm,
+    String? title,
+    String? hint,
+    String? renaming,
   }) async {
     final name = await showDialog<String>(
       context: context,
       builder: (_) => PromptDialog(
-        title: context.l10n.workspaceName,
-        hint: context.l10n.workspaceNameHint,
+        title: title ?? context.l10n.workspaceName,
+        hint: hint ?? context.l10n.workspaceNameHint,
         confirm: confirm,
         initial: initial,
       ),
     );
     final trimmed = name?.trim() ?? '';
-    return trimmed.isEmpty ? null : trimmed;
+    if (trimmed.isEmpty || !mounted) return null;
+    if (trimmed.contains('/')) {
+      context.notify((l10n) => l10n.workspaceNameSlash);
+      return null;
+    }
+    final taken =
+        trimmed != renaming &&
+        MorgSettingsScope.of(context).config.workspaces.containsKey(trimmed);
+    if (taken) context.notify((l10n) => l10n.workspaceExists(trimmed));
+    return taken ? null : trimmed;
   }
 
   Future<void> _addWorkspace() async {
+    final create = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.create_new_folder),
+              title: Text(context.l10n.newWorkspace),
+              onTap: () => Navigator.pop(context, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: Text(context.l10n.existingFolder),
+              onTap: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (create == null || !mounted) return;
+    await (create ? _newWorkspace() : _existingWorkspace());
+  }
+
+  Future<void> _newWorkspace() async {
+    final controller = MorgSettingsScope.controllerOf(context);
+    final name = await _askName(
+      initial: '',
+      confirm: context.l10n.create,
+      title: context.l10n.newWorkspace,
+      hint: context.l10n.newWorkspaceHint,
+    );
+    if (name == null || !mounted) return;
+    final parent = await _pickFolder(title: context.l10n.newWorkspaceLocation);
+    if (parent == null || !mounted) return;
+    try {
+      await controller.setWorkspace(
+        name,
+        await createWorkspaceFolder(parent, name),
+      );
+      final config = controller.value.config;
+      final index = NoteRef(
+        Workspaces.of(config).all[name]!.store,
+        config.indexFile,
+      );
+      await createNote(index, author: config.author);
+      if (mounted) _push(DocumentScreen(note: index));
+    } on FileSystemException catch (error) {
+      if (mounted) context.notify((l10n) => l10n.createFailed('$error'));
+    }
+  }
+
+  Future<void> _existingWorkspace() async {
     final controller = MorgSettingsScope.controllerOf(context);
     final location = await _pickFolder();
     if (location == null || !mounted) return;
@@ -263,6 +328,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final name = await _askName(
           initial: workspace.name,
           confirm: context.l10n.rename,
+          renaming: workspace.name,
         );
         if (name != null && name != workspace.name) {
           await controller.renameWorkspace(workspace.name, name);
@@ -284,7 +350,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!(remove ?? false)) return;
     await controller.setWorkspace(workspace.name, null);
     final remaining = Workspaces.of(controller.value.config).all.values;
-    if (!remaining.any((other) => other.store == workspace.store)) {
+    if (!remaining.any(
+      (other) => _grantOf(other.store) == _grantOf(workspace.store),
+    )) {
       await workspace.store.release();
     }
   }
@@ -309,7 +377,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ? null
           : FloatingActionButton.extended(
               onPressed: _addWorkspace,
-              icon: const Icon(Icons.create_new_folder),
+              icon: const Icon(Icons.add),
               label: Text(context.l10n.addWorkspace),
             ),
       body: ListView(
@@ -335,19 +403,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 title: Text(context.l10n.noWorkspaces),
               ),
             for (final workspace in workspaces.all.values)
-              ListTile(
-                leading: Icon(
-                  workspace.store.remote
-                      ? Icons.cloud
-                      : workspace.name == config.defaultWorkspace
-                      ? Icons.folder_special
-                      : Icons.folder,
-                ),
-                title: Text(workspace.name),
-                subtitle: _isAndroid && workspace.store.missing
-                    ? Text(context.l10n.workspaceMissing)
-                    : _WorkspaceLocation(workspace),
-                enabled: _isAndroid || !workspace.store.missing,
+              _WorkspaceTile(
+                key: ValueKey((workspace.store.id, _storageGranted)),
+                workspace: workspace,
+                isDefault: workspace.name == config.defaultWorkspace,
                 onTap: () => _openWorkspace(workspace),
                 onLongPress: () => _workspaceMenu(workspace),
               ),
@@ -376,6 +435,56 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 enum _WorkspaceAction { browse, relocate, rename, remove }
+
+String _grantOf(NoteFolder store) =>
+    store is SafStore ? store.grantUri : store.id;
+
+class _WorkspaceTile extends StatefulWidget {
+  const _WorkspaceTile({
+    super.key,
+    required this.workspace,
+    required this.isDefault,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final Workspace workspace;
+  final bool isDefault;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  State<_WorkspaceTile> createState() => _WorkspaceTileState();
+}
+
+class _WorkspaceTileState extends State<_WorkspaceTile> {
+  late final _missing = widget.workspace.store.isMissing();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _missing,
+    builder: (context, snapshot) {
+      final missing = snapshot.data ?? false;
+      final store = widget.workspace.store;
+      return ListTile(
+        leading: Icon(
+          store.remote
+              ? Icons.cloud
+              : widget.isDefault
+              ? Icons.folder_special
+              : Icons.folder,
+        ),
+        title: Text(widget.workspace.name),
+        subtitle: _HomeScreenState._isAndroid && missing
+            ? Text(context.l10n.workspaceMissing)
+            : _WorkspaceLocation(widget.workspace),
+        enabled: _HomeScreenState._isAndroid || !missing,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+      );
+    },
+  );
+}
 
 class _WorkspaceLocation extends StatelessWidget {
   const _WorkspaceLocation(this.workspace);

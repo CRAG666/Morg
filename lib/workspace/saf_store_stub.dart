@@ -39,11 +39,15 @@ class SafStore extends _WebUnsupportedStore implements NoteFolder {
   @override
   String get location => treeUri;
 
+  String get grantUri => treeUri;
+
+  Future<String> createDirectory(String name) => _unsupported();
+
   @override
   bool get remote => true;
 
   @override
-  bool get missing => false;
+  Future<bool> isMissing() async => false;
 
   @override
   Future<String> label() => _unsupported();

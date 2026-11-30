@@ -216,7 +216,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get noWorkspaces =>
-      'Aún no hay workspaces. Toca «Añadir workspace» y elige la carpeta de tus notas.';
+      'Aún no hay workspaces. Toca «Añadir workspace» para crear uno o elegir la carpeta de tus notas.';
 
   @override
   String get browseFiles => 'Explorar archivos';
@@ -537,4 +537,31 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get reportProblem => 'Reportar un problema';
+
+  @override
+  String get newWorkspace => 'Nuevo workspace';
+
+  @override
+  String get newWorkspaceHint =>
+      'nombre de la carpeta; después elige dónde crearla';
+
+  @override
+  String get newWorkspaceLocation => 'Dónde crear el workspace';
+
+  @override
+  String get existingFolder => 'Carpeta existente';
+
+  @override
+  String createFailed(String error) {
+    return 'No se pudo crear: $error';
+  }
+
+  @override
+  String workspaceExists(String name) {
+    return 'Ya existe un workspace llamado $name';
+  }
+
+  @override
+  String get workspaceNameSlash =>
+      'Un nombre de workspace no puede contener «/»';
 }

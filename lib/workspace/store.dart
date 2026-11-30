@@ -48,7 +48,7 @@ abstract interface class NoteStore {
 abstract interface class NoteFolder implements NoteStore {
   bool get remote;
 
-  bool get missing;
+  Future<bool> isMissing();
 
   Future<String> label();
 
@@ -104,13 +104,13 @@ class LocalStore implements NoteFolder {
   bool get remote => false;
 
   @override
-  bool get missing => !root.existsSync();
+  Future<bool> isMissing() async => !await root.exists();
 
   @override
   Future<String> label() async => location;
 
   @override
-  Future<bool> isReachable() async => !missing;
+  Future<bool> isReachable() => root.exists();
 
   @override
   Future<void> release() async {}
@@ -190,7 +190,7 @@ class MemoryStore implements NoteFolder {
   bool get remote => false;
 
   @override
-  bool get missing => false;
+  Future<bool> isMissing() async => false;
 
   @override
   Future<String> label() async => location;

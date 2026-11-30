@@ -25,6 +25,13 @@ String? localPathForTree(String treeUri) {
   return p.join(root, path.join(':'));
 }
 
+Future<String> createWorkspaceFolder(String parent, String name) async {
+  if (isContentUri(parent)) return SafStore(parent).createDirectory(name);
+  final folder = Directory(p.join(parent, name));
+  await folder.create(recursive: true);
+  return folder.path;
+}
+
 class Workspace {
   const Workspace(this.name, this.store);
 
