@@ -10,6 +10,11 @@ final _nestablePrefix = RegExp(r'^(-+|~+|>+)\s+(\([^)]*\)\s+)?');
 
 int _width(String line) => _leading.firstMatch(line)![0]!.length;
 
+int? _headingColumn(String line) => switch (_headingPrefix.firstMatch(line)) {
+  final match? => match[1]!.length + match[2]!.length,
+  null => null,
+};
+
 (List<int?>, Set<int>) _targets(List<String> lines, List<Block> blocks) {
   final targets = List<int?>.filled(lines.length, null);
   final verbatimContent = <int>{};
@@ -163,6 +168,19 @@ String reindentChanges(
   var start = head;
   var end = max(lines.length - tail, head + 1);
   final changedEnd = end;
+  // Where a line of the new text was before, when that is known.
+  int? previousLine(int line) => line >= lines.length - tail
+      ? line + old.length - lines.length
+      : old.length == lines.length
+      ? line
+      : null;
+  // A heading's subtree is reindented only when the heading's content column
+  // moved (its level changed or it is new), as neorg does; toggling its TODO
+  // or deleting the heading above it leaves the subtree as written.
+  bool contentMoved(int line) => switch (previousLine(line)) {
+    final before? => _headingColumn(old[before]) != _headingColumn(lines[line]),
+    null => true,
+  };
   final blocks = parseNorg(after);
   for (final block in walkBlocks(blocks)) {
     final (from, to, anchor) = block is Heading
@@ -170,7 +188,7 @@ String reindentChanges(
         : (block.range.start, block.range.end, null);
     final touched = anchor == null
         ? from < changedEnd && to > head
-        : anchor >= head && anchor < changedEnd;
+        : anchor >= head && anchor < changedEnd && contentMoved(anchor);
     if (touched) {
       start = min(start, from);
       end = max(end, to);

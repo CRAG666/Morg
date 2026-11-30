@@ -34,6 +34,28 @@ ListItem? listItemAt(List<Block> blocks, int line) =>
         .where((item) => item.line == line)
         .firstOrNull;
 
+// A heading's carryover tags (#comment, +name) are on the lines above it and
+// belong to it, so they move and go with it.
+int _taggedStart(Block block, int line, List<String> lines) {
+  var start = line;
+  for (var tag = 0; tag < block.tags.length; tag++) {
+    var above = start - 1;
+    while (above >= 0 && lines[above].trim().isEmpty) {
+      above--;
+    }
+    if (above < 0) break;
+    start = above;
+  }
+  return start;
+}
+
+Iterable<Heading> _ownHeadings(Heading heading) sync* {
+  yield heading;
+  for (final child in heading.children.whereType<Heading>()) {
+    yield* _ownHeadings(child);
+  }
+}
+
 int subtreeEnd(Block block) => switch (block) {
   Heading(:final children) => children.fold(
     block.range.end,
@@ -108,9 +130,7 @@ String? changeLevel(String source, List<Block> blocks, int line, int delta) {
     _HeadingElement(:final heading) => (
       _headingPrefix,
       heading.line,
-      [
-        for (final nested in headingsOf([heading])) nested.line,
-      ],
+      [for (final nested in _ownHeadings(heading)) nested.line],
     ),
     final _ItemElement element => (
       _itemPrefix,
@@ -140,13 +160,15 @@ String? changeLevel(String source, List<Block> blocks, int line, int delta) {
 }
 
 String? move(String source, List<Block> blocks, int line, int direction) {
+  final lines = source.split('\n');
   final spans = switch (_elementAt(blocks, line)) {
     _HeadingElement(:final heading, :final siblings) => () {
       final headings = siblings.whereType<Heading>().toList();
       final index = headings.indexOf(heading);
       final other = index + direction;
       if (other < 0 || other >= headings.length) return null;
-      (int, int) span(Heading heading) => (heading.line, subtreeEnd(heading));
+      (int, int) span(Heading heading) =>
+          (_taggedStart(heading, heading.line, lines), subtreeEnd(heading));
       return (span(heading), span(headings[other]));
     }(),
     final _ItemElement element => () {
@@ -161,7 +183,6 @@ String? move(String source, List<Block> blocks, int line, int direction) {
   if (spans == null) return null;
   final (own, other) = spans;
   final (first, second) = own.$1 < other.$1 ? (own, other) : (other, own);
-  final lines = source.split('\n');
   lines.replaceRange(first.$1, second.$2, [
     ...lines.sublist(second.$1, second.$2),
     ...lines.sublist(first.$2, second.$1),
@@ -187,13 +208,17 @@ String? toggleListKind(String source, List<Block> blocks, int line) {
 }
 
 String? deleteElement(String source, List<Block> blocks, int line) {
+  final lines = source.split('\n');
   final (start, end) = switch (_elementAt(blocks, line)) {
-    _HeadingElement(:final heading) => (heading.line, subtreeEnd(heading)),
+    _HeadingElement(:final heading) => (
+      _taggedStart(heading, heading.line, lines),
+      subtreeEnd(heading),
+    ),
     final _ItemElement element => element.span,
     null => (-1, -1),
   };
   if (start < 0) return null;
-  final lines = source.split('\n')..removeRange(start, end);
+  lines.removeRange(start, end);
   final blankAround =
       start > 0 &&
       start < lines.length &&

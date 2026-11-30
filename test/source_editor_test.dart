@@ -31,4 +31,19 @@ void main() {
   test('plain lines are left alone', () {
     expect(enter('plain'), ('plain\n', 6));
   });
+
+  test('Enter right after a bullet keeps the item text', () {
+    final value = const ListContinuation().formatEditUpdate(
+      const TextEditingValue(
+        text: '- foo',
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+      const TextEditingValue(
+        text: '- \nfoo',
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    expect(value.text, endsWith('foo'));
+    expect(value.text, startsWith('- '));
+  });
 }

@@ -100,4 +100,25 @@ void main() {
     expect(entry.title, "Frank's birthday is on 5th May.");
     expect(entry.date('@', today: today), DateTime(2026, 5, 5));
   });
+
+  test('a deleted heading takes its tags with it', () {
+    const tagged = '#comment\n* A\na\n* B\nb\n';
+    expect(deleteElement(tagged, parseNorg(tagged), 1), '* B\nb\n');
+  });
+
+  test('a moved heading takes its tags with it', () {
+    const tagged = '+name first\n* A\na\n* B\nb\n';
+    expect(
+      move(tagged, parseNorg(tagged), 1, 1),
+      '* B\nb\n+name first\n* A\na\n',
+    );
+  });
+
+  test('changing a heading level leaves headings inside tags alone', () {
+    const grouped = '* A\n|group\n* inner\n|end\n';
+    expect(
+      changeLevel(grouped, parseNorg(grouped), 0, 1),
+      '** A\n|group\n* inner\n|end\n',
+    );
+  });
 }

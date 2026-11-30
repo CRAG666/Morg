@@ -26,7 +26,9 @@ class ListContinuation extends TextInputFormatter {
     final lineStart = cursor < 2 ? 0 : text.lastIndexOf('\n', cursor - 2) + 1;
     final match = _iterable.firstMatch(text.substring(lineStart, cursor - 1));
     if (match == null) return newValue;
-    if (match[5]!.trim().isEmpty) {
+    final lineEnd = text.indexOf('\n', cursor);
+    final after = text.substring(cursor, lineEnd < 0 ? text.length : lineEnd);
+    if (match[5]!.trim().isEmpty && after.trim().isEmpty) {
       return TextEditingValue(
         text: text.replaceRange(lineStart, cursor, ''),
         selection: TextSelection.collapsed(offset: lineStart),

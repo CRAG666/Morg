@@ -18,7 +18,7 @@ const _orderWithChildren = [TodoStatus.undone, TodoStatus.done];
 final _detachedPrefix = RegExp(
   r'(\s*(?:\*+|-+|~+|\$\$?|\^\^?)\s+)(\(([^)]*)\)\s+)?',
 );
-final _updatedField = RegExp(r'^(\s*updated\s*:\s*).*$');
+final _updatedField = RegExp(r'^(\s*updated\s*:\s*)[^\r]*');
 
 String cycleTodo(String source, List<Block> blocks, int line) =>
     _updateTodo(source, blocks, line, null);
@@ -213,7 +213,11 @@ String touchUpdated(String source, DateTime now) {
   for (var index = start + 1; index < lines.length; index++) {
     if (lines[index].trim() == '@end') break;
     if (_updatedField.firstMatch(lines[index]) case final match?) {
-      lines[index] = '${match[1]}${norgTimestamp(now)}';
+      lines[index] = lines[index].replaceRange(
+        match.start,
+        match.end,
+        '${match[1]}${norgTimestamp(now)}',
+      );
       return lines.join('\n');
     }
   }

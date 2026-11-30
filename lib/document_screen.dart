@@ -77,11 +77,15 @@ class _DocumentScreenState extends State<DocumentScreen> {
   String? _onDisk;
   final _view = GlobalKey<NorgDocumentViewState>();
   late MorgConfig _config;
+  late ScaffoldMessengerState _messenger;
+  late AppLocalizations _l10n;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _config = MorgSettingsScope.of(context).config;
+    _messenger = ScaffoldMessenger.of(context);
+    _l10n = context.l10n;
   }
 
   @override
@@ -133,7 +137,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
     try {
       final note = widget.note;
       final source = await _io.withResource(() => note.store.read(note.path));
-      if (!identical(_source, shown)) return;
+      if (!identical(_source, shown) || _source != _onDisk) return;
       _onDisk = source;
       _show(source);
     } on FileSystemException catch (error) {
@@ -178,11 +182,17 @@ class _DocumentScreenState extends State<DocumentScreen> {
     }
   }
 
-  Future<void> _guarded(Future<void> Function() action) async {
+  // Reported through the app's messenger, so a save that fails after the
+  // screen closed (an inline edit committed by going back) is still shown.
+  Future<bool> _guarded(Future<void> Function() action) async {
     try {
       await action();
+      return true;
     } on FileSystemException catch (error) {
-      if (mounted) context.notify((l10n) => l10n.saveFailed('$error'));
+      _messenger.showSnackBar(
+        SnackBar(content: Text(_l10n.saveFailed('$error'))),
+      );
+      return false;
     }
   }
 
@@ -203,9 +213,9 @@ class _DocumentScreenState extends State<DocumentScreen> {
   Future<void> _transform(SourceEdit edit, {String? notice}) async {
     final edited = edit(_source!);
     if (edited == _source) return;
-    await _guarded(() => _write(edited));
-    if (notice == null || !mounted) return;
+    final saved = _guarded(() => _write(edited));
     final announced = _source;
+    if (!await saved || notice == null || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -266,6 +276,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   }
 
   Future<bool> _confirmCreate(NoteRef ref) async {
+    if (!mounted) return false;
     final create = await confirm(
       context,
       title: context.l10n.noteMissingTitle,
@@ -368,6 +379,8 @@ class _DocumentScreenState extends State<DocumentScreen> {
       case _DocumentAction.exportMarkdown:
         await _exportMarkdown();
       case _DocumentAction.delete:
+        await _io.withResource(() async {});
+        if (!mounted) return;
         if (await deleteNote(context, widget.note) && mounted) {
           Navigator.of(context).pop();
         }

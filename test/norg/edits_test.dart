@@ -61,4 +61,13 @@ void main() {
       startsWith('@document.meta\nupdated: 2026-01-02T03:04:05'),
     );
   });
+
+  test('the updated field is refreshed in CRLF notes too', () {
+    const source = '@document.meta\r\nupdated: old\r\n@end\r\n';
+    expect(
+      touchUpdated(source, DateTime(2026, 1, 2, 3, 4, 5)),
+      startsWith('@document.meta\r\nupdated: 2026-01-02T03:04:05'),
+    );
+    expect(touchUpdated(source, DateTime(2026)).split('\n')[1], endsWith('\r'));
+  });
 }

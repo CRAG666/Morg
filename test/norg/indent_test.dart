@@ -60,4 +60,22 @@ void main() {
       '* H\n  @code make\n  all:\n  \tgcc main.c\n  @end',
     );
   });
+
+  test('changing a heading TODO leaves its subtree as written', () {
+    const before = '* ( ) Project\n    hand aligned\n** Child\n      aligned\n';
+    final after = before.replaceFirst('( )', '(x)');
+    expect(reindentChanges(before, after), after);
+  });
+
+  test('deleting a heading leaves the next subtree as written', () {
+    const before = '* A\n  a\n* B\n      b custom\n';
+    const after = '* B\n      b custom\n';
+    expect(reindentChanges(before, after), after);
+  });
+
+  test('a heading whose level changed reindents its content', () {
+    const before = '* A\n  text\n';
+    const after = '** A\n  text\n';
+    expect(reindentChanges(before, after), '** A\n   text\n');
+  });
 }
