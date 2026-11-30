@@ -49,16 +49,24 @@ class SafStore implements NoteFolder {
   @override
   Future<bool> isMissing() async => false;
 
-  // A folder created inside a picked folder is a document of that tree: the grant is the tree's.
+  // A workspace is the picked folder (tree/X/document/X) or a folder created
+  // inside it (tree/X/document/Y); the permission was granted on tree/X.
   String get grantUri => treeUri.split('/document/').first;
 
+  // saf_util matches permissions by the document id of the URI it is given,
+  // and throws for a URI without a document, so it is asked about the tree's
+  // root document.
+  String get _grantRoot => '$grantUri/document/${grantUri.split('/').last}';
+
   @override
-  Future<bool> isReachable() =>
-      _util.hasPersistedPermission(grantUri, checkWrite: true);
+  Future<bool> isReachable() => _saf(
+    treeUri,
+    () => _util.hasPersistedPermission(_grantRoot, checkWrite: true),
+  );
 
   @override
   Future<void> release() => _saf(treeUri, () async {
-    if (await _util.hasPersistedPermission(grantUri)) {
+    if (await _util.hasPersistedPermission(_grantRoot)) {
       await _util.releasePersistedPermission(grantUri, write: true);
     }
   });

@@ -27,6 +27,16 @@ class _Document {
   };
 }
 
+// Like saf_util 3.1.1: each grant's tree id is compared with the document id
+// of the URI, and DocumentsContract.getDocumentId throws for a bare tree URI.
+bool hasPersistedPermission(Iterable<String> grants, String uri) {
+  final parts = uri.split('/document/');
+  if (parts.length != 2) {
+    throw PlatformException(code: 'PluginError', message: 'Invalid URI: $uri');
+  }
+  return grants.any((grant) => grant.split('/').last == parts.last);
+}
+
 class _FakeDrive {
   _FakeDrive() {
     final messenger =
@@ -127,7 +137,7 @@ class _FakeDrive {
     final names = (arguments['names'] as List<Object?>?)?.cast<String>();
     switch (call.method) {
       case 'hasPersistedPermission':
-        return grants.contains(uri);
+        return hasPersistedPermission(grants, uri);
       case 'list':
         return [
           for (final document in documents)
@@ -186,13 +196,15 @@ void main() {
     expect(drive.named('Research'), hasLength(1));
   });
 
-  test('a folder inside a picked one uses the picked folder grant', () async {
+  test('a picked folder and folders created in it use its grant', () async {
     final drive = _FakeDrive()..grants.add(_root);
-    final folder = SafStore('$_root/document/research');
-    expect(folder.grantUri, _root);
-    expect(await folder.isReachable(), isTrue);
+    for (final uri in ['$_root/document/root', '$_root/document/research']) {
+      final folder = SafStore(uri);
+      expect(folder.grantUri, _root);
+      expect(await folder.isReachable(), isTrue);
+    }
     drive.grants.clear();
-    expect(await folder.isReachable(), isFalse);
+    expect(await SafStore('$_root/document/root').isReachable(), isFalse);
   });
 
   test('reading a note returns its document contents', () async {

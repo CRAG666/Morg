@@ -1,35 +1,79 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:morg/document_screen.dart';
 import 'package:morg/main.dart';
+import 'package:morg/settings.dart';
+import 'package:morg/workspace_screen.dart';
 
 import '../helpers.dart';
 
-const _drive = 'content://com.google.android.apps.docs.storage/tree/notes';
+const _tree = 'content://com.google.android.apps.docs.storage/tree/notes';
+// What saf_util's pickDirectory returns: the picked tree's root document.
+const _drive = '$_tree/document/notes';
 
-Future<List<String>> removeDrive(
-  WidgetTester tester, {
-  required bool granted,
-  required Map<String, String> workspaces,
-}) async {
+// Mirrors saf_util 3.1.1 and Android: a permission is found by the document id
+// of the URI asked about (a bare tree URI throws), and is released only with
+// the exact URI it was granted on.
+List<String> mockDrive(WidgetTester tester, {required bool granted}) {
   final released = <String>[];
-  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-    const MethodChannel('saf_util'),
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(const MethodChannel('saf_util'), (
+    call,
+  ) async {
+    final uri = call.arguments['uri'] as String;
+    switch (call.method) {
+      case 'hasPersistedPermission':
+        final parts = uri.split('/document/');
+        if (parts.length != 2) {
+          throw PlatformException(code: 'PluginError', message: 'Invalid URI');
+        }
+        return granted && parts.last == 'notes';
+      case 'releasePersistedPermission':
+        if (!granted || uri != _tree) {
+          throw PlatformException(
+            code: 'PluginError',
+            message: 'No persistable permission grants found',
+          );
+        }
+        released.add(uri);
+      case 'list':
+        return [
+          if (uri == _drive)
+            {
+              'uri': '$_tree/document/index',
+              'name': 'index.norg',
+              'isDir': false,
+              'length': 10,
+              'lastModified': 0,
+            },
+        ];
+    }
+    return null;
+  });
+  messenger.setMockMethodCallHandler(
+    const MethodChannel('dev.morg/documents'),
     (call) async => switch (call.method) {
-      'hasPersistedPermission' => granted,
-      'releasePersistedPermission' =>
-        granted
-            ? released.add(call.arguments['uri'] as String)
-            : throw PlatformException(
-                code: 'PluginError',
-                message: 'No persistable permission grants found',
-              ),
+      'awaitChildren' => false,
+      'read' => Uint8List.fromList(utf8.encode('* Welcome\n')),
+      'name' => 'notes',
       _ => null,
     },
   );
+  return released;
+}
+
+Future<SettingsController> pumpDrive(
+  WidgetTester tester,
+  Map<String, String> workspaces,
+) async {
+  final support = (await tester.runAsync(temporaryFolder))!;
+  addTearDown(() => support.deleteSync(recursive: true));
+  mockSupportDirectory(support.path);
   final controller = await pumpApp(tester, const HomeScreen());
   await tester.runAsync(() async {
     for (final MapEntry(:key, :value) in workspaces.entries) {
@@ -37,6 +81,16 @@ Future<List<String>> removeDrive(
     }
   });
   await settle(tester);
+  return controller;
+}
+
+Future<List<String>> removeDrive(
+  WidgetTester tester, {
+  required bool granted,
+  required Map<String, String> workspaces,
+}) async {
+  final released = mockDrive(tester, granted: granted);
+  await pumpDrive(tester, workspaces);
   await tester.longPress(find.text('Drive'));
   await settle(tester);
   await tester.tap(find.text('Remove'));
@@ -118,6 +172,25 @@ void main() {
     expect(controller.value.config.workspaces, isEmpty);
   });
 
+  testWidgets('tapping a Drive workspace opens its index', (tester) async {
+    mockDrive(tester, granted: true);
+    await pumpDrive(tester, {'Drive': _drive});
+    await tester.tap(find.text('Drive'));
+    await settle(tester);
+    expect(find.byType(DocumentScreen), findsOneWidget);
+    expect(find.textContaining('Welcome', findRichText: true), findsWidgets);
+  });
+
+  testWidgets('a Drive workspace can be browsed', (tester) async {
+    mockDrive(tester, granted: true);
+    await pumpDrive(tester, {'Drive': _drive});
+    await tester.longPress(find.text('Drive'));
+    await settle(tester);
+    await tester.tap(find.text('Browse files'));
+    await settle(tester);
+    expect(find.byType(WorkspaceScreen), findsOneWidget);
+  });
+
   testWidgets('a Drive workspace whose permission was lost is removed', (
     tester,
   ) async {
@@ -134,7 +207,7 @@ void main() {
       workspaces: {'Drive': _drive},
     );
     expect(find.text('Drive'), findsNothing);
-    expect(released, [_drive]);
+    expect(released, [_tree]);
   });
 
   testWidgets('a folder shared with another workspace keeps its permission', (

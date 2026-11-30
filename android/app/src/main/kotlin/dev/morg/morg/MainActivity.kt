@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
                         "awaitChildren" -> { -> awaitChildren(uri) }
                         "read" -> { -> read(uri) }
                         "name" -> { -> displayName(uri) }
-                        "delete" -> { -> DocumentsContract.deleteDocument(contentResolver, document(uri)) }
+                        "delete" -> { -> DocumentsContract.deleteDocument(contentResolver, uri) }
                         "createDirectory" -> { -> createDirectory(uri, call.argument<String>("name")!!) }
                         else -> return@setMethodCallHandler result.notImplemented()
                     }
@@ -47,11 +47,13 @@ class MainActivity : FlutterActivity() {
 
     // Provider calls are IPC (and may hit the network), so none of them runs on the UI thread,
     // where saf_util sends some of its own.
+    // A bare tree URI (tree/X) stands for its root document; any other URI already names a document.
+    // Decided from the URI alone: isDocumentUri also asks the package manager about the provider.
     private fun document(uri: Uri): Uri =
-        if (DocumentsContract.isDocumentUri(this, uri)) {
-            uri
-        } else {
+        if (uri.pathSegments.size == 2 && uri.pathSegments[0] == "tree") {
             DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+        } else {
+            uri
         }
 
     private fun displayName(uri: Uri): String? =

@@ -245,15 +245,38 @@ class _HomeScreenState extends State<HomeScreen> {
     return Workspaces.of(controller.value.config).all[workspace.name];
   }
 
-  Future<Workspace?> _accessible(Workspace workspace) async =>
-      await workspace.store.isReachable() ? workspace : _relocate(workspace);
+  void _notifyUnreadable(Workspace workspace, FileSystemException error) {
+    if (mounted) {
+      context.notify(
+        (l10n) => l10n.couldNotReadAt(workspace.store.location, '$error'),
+      );
+    }
+  }
+
+  Future<Workspace?> _accessible(Workspace workspace) async {
+    final bool reachable;
+    try {
+      reachable = await workspace.store.isReachable();
+    } on FileSystemException catch (error) {
+      _notifyUnreadable(workspace, error);
+      return null;
+    }
+    return reachable ? workspace : _relocate(workspace);
+  }
 
   Future<void> _openWorkspace(Workspace workspace) async {
     final target = await _accessible(workspace);
     if (target == null || !mounted) return;
     final config = MorgSettingsScope.of(context).config;
     final index = NoteRef(target.store, config.indexFile);
-    if (await target.store.exists(index.path)) {
+    final bool hasIndex;
+    try {
+      hasIndex = await target.store.exists(index.path);
+    } on FileSystemException catch (error) {
+      _notifyUnreadable(target, error);
+      return;
+    }
+    if (hasIndex) {
       if (mounted) _push(DocumentScreen(note: index));
       return;
     }
@@ -267,7 +290,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (create == null || !mounted) return;
     if (create) {
-      await createNote(index, author: config.author);
+      try {
+        await createNote(index, author: config.author);
+      } on FileSystemException catch (error) {
+        if (mounted) context.notify((l10n) => l10n.createFailed('$error'));
+        return;
+      }
       if (mounted) _push(DocumentScreen(note: index));
     } else {
       _push(WorkspaceScreen(workspace: target));
