@@ -38,7 +38,7 @@ class _FakeDrive {
     );
     messenger.setMockMethodCallHandler(
       const MethodChannel('dev.morg/documents'),
-      _fetch,
+      _documents,
     );
   }
 
@@ -47,8 +47,16 @@ class _FakeDrive {
   final failingWrites = <String>{};
   final notFetched = <String>{};
 
-  Future<Object?> _fetch(MethodCall call) async {
-    final parent = (call.arguments as Map<Object?, Object?>)['uri'];
+  Future<Object?> _documents(MethodCall call) async {
+    final uri = (call.arguments as Map<Object?, Object?>)['uri'];
+    return switch (call.method) {
+      'awaitChildren' => _fetch(uri),
+      'read' => documents.firstWhere((document) => document.uri == uri).bytes,
+      _ => throw MissingPluginException(call.method),
+    };
+  }
+
+  bool _fetch(Object? parent) {
     final fetched = {
       for (final document in documents)
         if (document.parent == parent && notFetched.contains(document.uri))
@@ -158,6 +166,15 @@ class _FakeDrive {
 }
 
 void main() {
+  test('reading a note returns its document contents', () async {
+    final drive = _FakeDrive();
+    final index = drive.add('index.norg');
+    drive.documents.last.bytes = utf8.encode('* Notes');
+    final store = SafStore(_root);
+    expect(await store.read('index.norg'), '* Notes');
+    expect(drive.text(index), '* Notes');
+  });
+
   test(
     'saving a listed note updates it when the lookup by name misses',
     () async {

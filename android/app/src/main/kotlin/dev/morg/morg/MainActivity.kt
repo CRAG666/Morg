@@ -6,27 +6,46 @@ import android.provider.DocumentsContract
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.FileNotFoundException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
+    private val io = Executors.newCachedThreadPool()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.morg/documents")
             .setMethodCallHandler { call, result ->
-                if (call.method != "awaitChildren") return@setMethodCallHandler result.notImplemented()
-                val directory = Uri.parse(call.argument<String>("uri"))
-                thread {
+                val uri = Uri.parse(call.argument<String>("uri"))
+                val action: () -> Any =
+                    when (call.method) {
+                        "awaitChildren" -> { -> awaitChildren(uri) }
+                        "read" -> { -> read(uri) }
+                        else -> return@setMethodCallHandler result.notImplemented()
+                    }
+                io.execute {
                     try {
-                        val changed = awaitChildren(directory)
-                        runOnUiThread { result.success(changed) }
+                        val value = action()
+                        runOnUiThread { result.success(value) }
                     } catch (error: Exception) {
                         runOnUiThread { result.error("DocumentsError", error.message, null) }
                     }
                 }
             }
     }
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    // Cloud providers such as Google Drive may download the file before the first byte arrives,
+    // so this never runs on the Flutter UI thread (saf_stream's readFileBytes does, through JNI).
+    private fun read(document: Uri): ByteArray =
+        contentResolver.openInputStream(document)?.use { it.readBytes() }
+            ?: throw FileNotFoundException(document.toString())
 
     // Cloud providers such as Google Drive answer from a cache and set EXTRA_LOADING while
     // they fetch the real listing, then notify the cursor's URI. DocumentsUI waits for that.

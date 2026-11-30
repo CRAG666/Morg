@@ -13,6 +13,9 @@ const _norgMime = 'application/octet-stream';
 const _providers = {'com.google.android.apps.docs.storage': 'Google Drive'};
 const _provider = MethodChannel('dev.morg/documents');
 
+Future<Uint8List> _read(String uri) async =>
+    (await _provider.invokeMethod<Uint8List>('read', {'uri': uri}))!;
+
 class SafStore implements NoteFolder {
   SafStore(this.treeUri);
 
@@ -130,7 +133,7 @@ class SafStore implements NoteFolder {
 
   @override
   Future<Uint8List> readBytes(String path) =>
-      _saf(path, () async => _stream.readFileBytes(await _uri(path)));
+      _saf(path, () async => _read(await _uri(path)));
 
   @override
   Future<void> writeBytes(String path, Uint8List bytes) => _saf(path, () async {
@@ -212,7 +215,7 @@ class SafFileStore implements NoteStore {
   @override
   Future<Uint8List> readBytes(String path) async {
     _check(path);
-    return _saf(path, () => _stream.readFileBytes(fileUri));
+    return _saf(path, () => _read(fileUri));
   }
 
   @override
