@@ -45,6 +45,8 @@ class _EditorScreenState extends State<EditorScreen> {
       if (mounted) setState(() => _saved = source);
     } on FileSystemException catch (error) {
       if (mounted) context.notify((l10n) => l10n.saveFailed('$error'));
+    } on FormatException catch (error) {
+      if (mounted) context.notify((l10n) => l10n.invalidFile('$error'));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

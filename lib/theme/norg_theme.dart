@@ -142,8 +142,8 @@ class NorgThemeFamily {
     } =>
       NorgThemeFamily(
         name: name,
-        dark: NorgTheme.fromJson(dark),
-        light: NorgTheme.fromJson(light),
+        dark: _withNormal(NorgTheme.fromJson(dark), 'dark'),
+        light: _withNormal(NorgTheme.fromJson(light), 'light'),
       ),
     _ => throw const FormatException(
       'A theme needs a "name" and "variants" with "dark" and "light"',
@@ -156,6 +156,16 @@ class NorgThemeFamily {
 
   NorgTheme of(Brightness brightness) =>
       brightness == Brightness.dark ? dark : light;
+}
+
+NorgTheme _withNormal(NorgTheme theme, String variant) {
+  final normal = theme['Normal'];
+  if (normal.foreground == null || normal.background == null) {
+    throw FormatException(
+      'The $variant variant needs "Normal" with "fg" and "bg" colors',
+    );
+  }
+  return theme;
 }
 
 Color? _color(Object? hex) => hex is String

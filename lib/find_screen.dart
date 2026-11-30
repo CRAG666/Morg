@@ -197,9 +197,8 @@ class _FindScreenState extends State<FindScreen> {
             ? const Center(child: CircularProgressIndicator())
             : TabBarView(
                 children: [
-                  _searchResults(notes),
-                  _agenda(notes),
-                  _taskList(notes),
+                  for (final tab in [_searchResults, _agenda, _taskList])
+                    Builder(builder: (_) => tab(notes)),
                 ],
               ),
       ),
@@ -370,12 +369,11 @@ class _FindScreenState extends State<FindScreen> {
 
   String _dayHeader(DateTime day, DateTime today) {
     final l10n = context.l10n;
-    final difference = DateUtils.dateOnly(day).difference(today).inDays;
-    return switch (difference) {
-      0 => l10n.today,
-      1 => l10n.tomorrow,
-      _ => MaterialLocalizations.of(context).formatFullDate(day),
-    };
+    if (DateUtils.isSameDay(day, today)) return l10n.today;
+    if (DateUtils.isSameDay(day, DateUtils.addDaysToDate(today, 1))) {
+      return l10n.tomorrow;
+    }
+    return MaterialLocalizations.of(context).formatFullDate(day);
   }
 
   Widget _agenda(List<IndexedNote> notes) {

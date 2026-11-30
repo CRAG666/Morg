@@ -41,4 +41,32 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('icon lists must hold text and not be empty', () {
+    for (final icons in ['[]', '["◉", 1]']) {
+      expect(
+        () => MorgConfig.parse(
+          '{"load":{"core.concealer":{"config":{"icons":'
+          '{"heading":{"icons":$icons}}}}}}',
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('a theme needs the Normal colors in both variants', () {
+    final normal = {'fg': '#ffffff', 'bg': '#000000'};
+    expect(
+      () => NorgThemeFamily.fromJson({
+        'name': 'transparent',
+        'variants': {
+          'dark': {
+            'Normal': {'fg': '#ffffff'},
+          },
+          'light': {'Normal': normal},
+        },
+      }),
+      throwsFormatException,
+    );
+  });
 }

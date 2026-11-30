@@ -173,7 +173,7 @@ class RawHighlighter {
       case StyledInline(style: final kind, children: final nested):
         final group = '@neorg.markup.${kind.name}';
         return _container(raw, node, _hl('$group.delimiter'), [
-          inner(nested, _hl(group, style)),
+          if (nested.isNotEmpty) inner(nested, _hl(group, style)),
         ]);
       case VerbatimInline(:final kind, :final text):
         final group = switch (kind) {
@@ -212,10 +212,13 @@ class RawHighlighter {
       case AnchorInline(:final description):
         const group = '@neorg.anchors.declaration';
         return _container(raw, node, _hl('$group.delimiter'), [
-          inner(description, _hl(group, style)),
+          if (description.isNotEmpty) inner(description, _hl(group, style)),
         ]);
       case LinkInline(:final target, :final description):
-        final targetStart = raw.indexOf('{', node.start) + 1;
+        // In [label]{target} the label may itself contain "{".
+        final targetStart = raw[node.start] == '['
+            ? node.end - 1 - target.length
+            : raw.indexOf('{', node.start) + 1;
         final targetEnd = targetStart + target.length;
         return _container(raw, node, _hl('@neorg.links.location.delimiter'), [
           if (!conceal || description.isEmpty)

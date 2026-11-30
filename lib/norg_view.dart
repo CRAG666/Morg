@@ -123,6 +123,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   int? _revealed;
   var _reveals = 0;
   final _highlighted = <(CodeBlock, Brightness), TextSpan?>{};
+  final _decoded = Expando<Uint8List>();
   final _scrollController = ScrollController();
   final _listController = ListController();
   final _selectionFocus = FocusNode(debugLabel: 'document selection');
@@ -778,14 +779,14 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   Widget _embeddedImage(ImageBlock image) {
     final Uint8List bytes;
     try {
-      bytes = base64Decode(image.data);
+      bytes = _decoded[image] ??= base64Decode(image.data);
     } on FormatException {
       return _rawBlock(image);
     }
     return Align(
       alignment: Alignment.centerLeft,
       child: image.format == 'svg'
-          ? svgFromBytes(bytes)
+          ? svgFromBytes(bytes, errorStyle: _style.group('@neorg.error'))
           : Image.memory(
               bytes,
               errorBuilder: (context, error, _) =>

@@ -33,7 +33,7 @@ class MorgApp extends StatelessWidget {
 
   ThemeData _theme(NorgTheme norg, Brightness brightness) => ThemeData(
     colorScheme: ColorScheme.fromSeed(
-      seedColor: norg['@neorg.headings.1.prefix'].foreground!,
+      seedColor: norg['@neorg.headings.1.prefix'].foreground ?? norg.foreground,
       brightness: brightness,
       surface: norg.background,
       onSurface: norg.foreground,

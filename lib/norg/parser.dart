@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'ast.dart';
@@ -44,11 +43,15 @@ final _extension = RegExp(r'^\(([^)]*)\)\s+(.*)$');
 final _tableSeparator = RegExp(r'^[\s|:+\-]+$');
 final _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
-List<Block> parseNorg(String source) => _BlockParser(
-  const LineSplitter().convert(
-    source.contains('\f') ? source.replaceAll('\f', '\n') : source,
-  ),
-).parse();
+// Lines are counted like source.split('\n'), as every edit does; a lone \r or \f does not end a line.
+List<Block> parseNorg(String source) {
+  final lines = [
+    for (final line in source.split('\n'))
+      line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+  ];
+  if (lines.last.isEmpty) lines.removeLast();
+  return _BlockParser(lines).parse();
+}
 
 class _BlockParser {
   _BlockParser(this.lines, {this.offset = 0});

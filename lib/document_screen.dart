@@ -288,7 +288,10 @@ class _DocumentScreenState extends State<DocumentScreen> {
     return FutureBuilder(
       future: _svgs.putIfAbsent(ref, () => ref.store.readBytes(ref.path)),
       builder: (context, snapshot) => snapshot.hasData
-          ? svgFromBytes(snapshot.data!)
+          ? svgFromBytes(
+              snapshot.data!,
+              errorStyle: TextStyle(color: Theme.of(context).colorScheme.error),
+            )
           : const SizedBox.shrink(),
     );
   }

@@ -77,7 +77,12 @@ class NorgTimestamp {
     final (:day, :month, :year, weekday: _, time: _, utc: _) = _fields;
     if (!start.isBefore(midnight) || year != null || day == null) return start;
     var next = start;
-    for (var step = 1; next.isBefore(midnight); step++) {
+    // A step that has no such day (e.g. the 30th in February) is skipped.
+    for (
+      var step = 1;
+      next.isBefore(midnight) || next.day != start.day;
+      step++
+    ) {
       next = DateTime(
         start.year + (month != null ? step : 0),
         start.month + (month == null ? step : 0),
@@ -185,39 +190,45 @@ DateTime? _resolve(_Fields fields, DateTime today) {
   final (:weekday, :day, :month, :year, :time, :utc) = fields;
   final (hour, minute, second) = time ?? (0, 0, 0);
   if (weekday != null && day == null && month == null && year == null) {
-    final midnight = DateTime(today.year, today.month, today.day);
-    return midnight.add(
-      Duration(
-        days: (weekday - today.weekday) % 7,
-        hours: hour,
-        minutes: minute,
-        seconds: second,
-      ),
+    return DateTime(
+      today.year,
+      today.month,
+      today.day + (weekday - today.weekday) % 7,
+      hour,
+      minute,
+      second,
     );
   }
   final resolvedMonth =
       month ?? (day != null || time != null ? today.month : 1);
   final resolvedDay = day ?? (month == null && time != null ? today.day : 1);
   final resolvedYear = year ?? today.year;
-  final date = utc
-      ? DateTime.utc(
-          resolvedYear,
-          resolvedMonth,
-          resolvedDay,
-          hour,
-          minute,
-          second,
-        ).toLocal()
-      : DateTime(
-          resolvedYear,
-          resolvedMonth,
-          resolvedDay,
-          hour,
-          minute,
-          second,
-        );
-  final check = utc ? date.toUtc() : date;
-  return check.month == resolvedMonth && check.day == resolvedDay ? date : null;
+  // A day missing from the current month or year (the 31st in November,
+  // 29 February) means the next month or year that has it.
+  final (years, months) = year != null
+      ? (0, 0)
+      : month == null && day != null
+      ? (0, 1)
+      : (1, 0);
+  for (var step = 0; step < (years + months == 0 ? 1 : 12); step++) {
+    final first = DateTime(
+      resolvedYear + step * years,
+      resolvedMonth + step * months,
+    );
+    final date = utc
+        ? DateTime.utc(
+            first.year,
+            first.month,
+            resolvedDay,
+            hour,
+            minute,
+            second,
+          ).toLocal()
+        : DateTime(first.year, first.month, resolvedDay, hour, minute, second);
+    final check = utc ? date.toUtc() : date;
+    if (check.month == first.month && check.day == resolvedDay) return date;
+  }
+  return null;
 }
 
 ({int? weekday, int? month}) _name(String word, int position) {

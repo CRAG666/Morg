@@ -44,9 +44,21 @@ class ConcealerConfig {
     const defaults = ConcealerConfig();
     final icons = _map(config['icons']);
     String icon(List<String> path, String fallback) =>
-        _at(icons, [...path, 'icon']) as String? ?? fallback;
+        switch (_at(icons, [...path, 'icon'])) {
+          null => fallback,
+          final String icon => icon,
+          _ => throw FormatException('"${path.join('.')}.icon" must be text'),
+        };
     List<String> levels(String key, List<String> fallback) =>
-        (_at(icons, [key, 'icons']) as List?)?.cast<String>() ?? fallback;
+        switch (_at(icons, [key, 'icons'])) {
+          null => fallback,
+          final List<Object?> list
+              when list.isNotEmpty && list.every((icon) => icon is String) =>
+            List<String>.from(list),
+          _ => throw FormatException(
+            '"$key.icons" must be a non-empty list of text',
+          ),
+        };
 
     return ConcealerConfig(
       headingIcons: levels('heading', defaults.headingIcons),

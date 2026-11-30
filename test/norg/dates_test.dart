@@ -91,4 +91,23 @@ void main() {
     final when = DateTime(2026, 10, 30, 18, 30);
     expect(parse(norgDate(when, withTime: true)), when);
   });
+
+  test('a day missing this month or year means the next that has it', () {
+    expect(
+      parseNorgDate('31', today: DateTime(2026, 11, 15)),
+      DateTime(2026, 12, 31),
+    );
+    expect(
+      parseNorgDate('29 Feb', today: DateTime(2026, 11, 15)),
+      DateTime(2028, 2, 29),
+    );
+  });
+
+  test('a monthly repetition skips months without its day', () {
+    final january = DateTime(2027, 1, 31);
+    expect(
+      parseNorgTimestamp('30', today: january)!.next(january),
+      DateTime(2027, 3, 30),
+    );
+  });
 }
