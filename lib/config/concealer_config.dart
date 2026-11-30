@@ -97,9 +97,13 @@ class ConcealerConfig {
         'horizontal_line',
       ], defaults.horizontalLine),
       spoiler: icon(['markup', 'spoiler'], defaults.spoiler),
-      codeBlockConceal:
-          _at(icons, ['code_block', 'conceal']) as bool? ??
-          defaults.codeBlockConceal,
+      codeBlockConceal: switch (_at(icons, ['code_block', 'conceal'])) {
+        null => defaults.codeBlockConceal,
+        final bool conceal => conceal,
+        _ => throw const FormatException(
+          '"code_block.conceal" must be true or false',
+        ),
+      },
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show Locale, ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:pool/pool.dart';
 
 import 'config/concealer_config.dart';
 import 'l10n/app_localizations.dart';
@@ -158,11 +159,16 @@ class SettingsStore {
 
   Future<MorgSettings> save(String source) async {
     final settings = await _settings(MorgConfig.parse(source));
-    if (_configFile case final file?) {
-      await file.parent.create(recursive: true);
-      await file.writeAsString(source);
-    }
+    if (_configFile case final file?) await _replace(file, source);
     return settings;
+  }
+
+  // A write cut short (or two at once) must never leave a file that stops the app from starting.
+  Future<void> _replace(File file, String contents) async {
+    await file.parent.create(recursive: true);
+    final partial = File('${file.path}.tmp');
+    await partial.writeAsString(contents, flush: true);
+    await partial.rename(file.path);
   }
 
   Future<List<String>>? _themeNames;
@@ -181,13 +187,15 @@ class SettingsStore {
   }
 
   Future<String> importTheme(String source) async {
-    final theme = NorgThemeFamily.fromJson(jsonDecode(source));
+    final theme = switch (jsonDecode(source)) {
+      final Map<String, Object?> json => NorgThemeFamily.fromJson(json),
+      _ => throw const FormatException('A theme must be a JSON object'),
+    };
     final themes = _themesDirectory;
     if (themes == null) {
       throw UnsupportedError('No storage on this platform');
     }
-    await themes.create(recursive: true);
-    await File(p.join(themes.path, '${theme.name}.json')).writeAsString(source);
+    await _replace(File(p.join(themes.path, '${theme.name}.json')), source);
     _themeNames = null;
     return theme.name;
   }
@@ -218,8 +226,11 @@ class SettingsController extends ValueNotifier<MorgSettings> {
   SettingsController(this.store, super.value);
 
   final SettingsStore store;
+  // One change at a time, each made on the settings the previous one saved.
+  final _changes = Pool(1);
 
-  Future<void> save(String source) async => value = await store.save(source);
+  Future<void> save(String source) =>
+      _changes.withResource(() async => value = await store.save(source));
 
   Future<void> reset() async => save(await store.defaultConfig());
 
@@ -232,11 +243,14 @@ class SettingsController extends ValueNotifier<MorgSettings> {
     return node;
   }
 
-  Future<void> edit(void Function(Map<String, Object?> json) change) async {
-    final json = jsonDecode(value.config.source) as Map<String, Object?>;
-    change(json);
-    await save(const JsonEncoder.withIndent('  ').convert(json));
-  }
+  Future<void> edit(void Function(Map<String, Object?> json) change) =>
+      _changes.withResource(() async {
+        final json = jsonDecode(value.config.source) as Map<String, Object?>;
+        change(json);
+        value = await store.save(
+          const JsonEncoder.withIndent('  ').convert(json),
+        );
+      });
 
   Future<void> setValue(List<String> path, Object? newValue) => edit((json) {
     final node = _at(json, path.sublist(0, path.length - 1));
@@ -257,7 +271,11 @@ class SettingsController extends ValueNotifier<MorgSettings> {
     if (dirman['default_workspace'] == from) dirman['default_workspace'] = to;
   });
 
-  Future<String> importTheme(String source) => store.importTheme(source);
+  Future<String> importTheme(String source) => _changes.withResource(() async {
+    final name = await store.importTheme(source);
+    value = await store._settings(value.config);
+    return name;
+  });
 }
 
 class MorgSettingsScope extends InheritedNotifier<SettingsController> {
@@ -283,7 +301,10 @@ const _dirman = ['load', 'core.dirman', 'config'];
 Map<String, Object?> _at(Map<String, Object?> json, List<String> path) {
   var node = json;
   for (final key in path) {
-    node = (node[key] ??= <String, Object?>{}) as Map<String, Object?>;
+    node = switch (node[key] ??= <String, Object?>{}) {
+      final Map<String, Object?> child => child,
+      _ => throw FormatException('"$key" must be an object'),
+    };
   }
   return node;
 }

@@ -213,6 +213,7 @@ class _FindScreenState extends State<FindScreen> {
     final matches = _matcher(query);
     final results = <_Match>[];
     for (final note in notes) {
+      if (results.length >= _maxMatches) break;
       if (matches(note.title)) results.add(_Match(note, 0, note.title));
       for (final (line, text) in note.lines.indexed) {
         if (results.length >= _maxMatches) break;

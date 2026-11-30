@@ -34,4 +34,26 @@ void main() {
       '```dart\nmain() {}\n```\n',
     );
   });
+
+  test('an escaped pipe stays inside its table cell', () {
+    expect(markdown('@table\n| a | b\\|c |\n@end'), contains('| a | b\\|c |'));
+  });
+
+  test('link destinations with spaces stay links', () {
+    expect(markdown('{:my notes:}[Notes]'), contains('[Notes](<my notes.md>)'));
+  });
+
+  test('text that looks like Markdown blocks stays text', () {
+    expect(markdown('# not a heading'), '\\# not a heading\n');
+    expect(markdown('1. not a list'), '1\\. not a list\n');
+    expect(markdown('~~not struck~~'), '\\~\\~not struck\\~\\~\n');
+  });
+
+  test('lists never nest deep enough to become code', () {
+    expect(
+      markdown('-- deep first\n--- deeper'),
+      '- deep first\n    - deeper\n',
+    );
+    expect(markdown('- top\n--- jump'), '- top\n    - jump\n');
+  });
 }

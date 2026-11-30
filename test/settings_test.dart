@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morg/settings.dart';
 import 'package:morg/theme/norg_theme.dart';
@@ -68,5 +72,54 @@ void main() {
       }),
       throwsFormatException,
     );
+  });
+
+  group('saved settings', () {
+    late Directory folder;
+    late SettingsController controller;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      folder = await Directory.systemTemp.createTemp('morg_settings');
+      final store = SettingsStore(directory: folder, bundle: rootBundle);
+      controller = SettingsController(store, await store.load());
+    });
+
+    tearDown(() => folder.delete(recursive: true));
+
+    test('changes made at once are all kept', () async {
+      await Future.wait([
+        controller.setValue(['theme_mode'], 'dark'),
+        controller.setValue(['language'], 'es'),
+      ]);
+      final saved = jsonDecode(
+        File('${folder.path}/morg.json').readAsStringSync(),
+      );
+      expect(saved['theme_mode'], 'dark');
+      expect(saved['language'], 'es');
+    });
+
+    test('a value of the wrong type is a format error', () {
+      expect(
+        () => MorgConfig.parse(
+          '{"load":{"core.concealer":{"config":{"icons":'
+          '{"code_block":{"conceal":"yes"}}}}}}',
+        ),
+        throwsFormatException,
+      );
+      expect(controller.importTheme('[1]'), throwsFormatException);
+    });
+
+    test('an imported theme is offered and applied at once', () async {
+      final eyes = jsonDecode(
+        File('assets/themes/eyes.json').readAsStringSync(),
+      ) as Map<String, Object?>;
+      final name = await controller.importTheme(
+        jsonEncode({...eyes, 'name': 'copy'}),
+      );
+      expect(await controller.store.themeNames(), contains(name));
+      await controller.setValue(['theme'], name);
+      expect(controller.value.theme.name, 'copy');
+    });
   });
 }

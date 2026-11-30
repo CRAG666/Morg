@@ -323,7 +323,11 @@ class _TextSetting extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = MorgSettingsScope.controllerOf(context);
     final value = controller.valueAt(path);
-    final shown = value is List ? value.join(' ') : value as String?;
+    final shown = switch (value) {
+      final List<Object?> items => items.join(' '),
+      final String text => text,
+      _ => null,
+    };
     return ListTile(
       title: Text(label),
       subtitle: Text(
@@ -339,7 +343,7 @@ class _TextSetting extends StatelessWidget {
             initial: shown ?? '',
           ),
         );
-        if (text == null || !context.mounted) return;
+        if (text == null || text == (shown ?? '') || !context.mounted) return;
         final trimmed = text.trim();
         final newValue = trimmed.isEmpty
             ? null

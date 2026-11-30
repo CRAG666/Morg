@@ -75,6 +75,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static final _isAndroid = !kIsWeb && Platform.isAndroid;
   var _storageGranted = !_isAndroid;
+  // Before Android 11 all-files access does not exist; folders are then picked through SAF.
+  var _storageRestricted = false;
   final _saf = SafUtil();
 
   @override
@@ -88,7 +90,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final status = request
         ? await permission.request()
         : await permission.status;
-    if (mounted) setState(() => _storageGranted = status.isGranted);
+    if (!mounted) return;
+    setState(() {
+      _storageGranted = status.isGranted;
+      _storageRestricted = status.isRestricted;
+    });
   }
 
   void _push(Widget screen) =>
@@ -228,7 +234,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final location = await _pickFolder();
     if (location == null || !mounted) return;
     final name = await _askName(
-      initial: Uri.decodeComponent(location).split(RegExp('[:/]')).last,
+      initial:
+          (isContentUri(location) ? Uri.decodeComponent(location) : location)
+              .split(RegExp('[:/]'))
+              .last,
       confirm: context.l10n.add,
     );
     if (name != null) await controller.setWorkspace(name, location);
@@ -410,7 +419,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
       body: ListView(
         children: [
-          if (!_storageGranted)
+          if (!_storageGranted && !_storageRestricted)
             Card(
               margin: const EdgeInsets.all(12),
               child: ListTile(

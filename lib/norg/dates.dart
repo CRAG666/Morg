@@ -168,7 +168,10 @@ _Fields? _fields(String text) {
         int.parse(timeMatch[3] ?? '0'),
       );
       position = 5;
-    } else if (position >= 3 && position < 6 && _zoneToken.hasMatch(token)) {
+    } else if (position == 5 &&
+        word != 'am' &&
+        word != 'pm' &&
+        _zoneToken.hasMatch(token)) {
       utc = word == 'gmt' || word == 'utc';
       position = 6;
     } else {
@@ -198,6 +201,12 @@ DateTime? _resolve(_Fields fields, DateTime today) {
       minute,
       second,
     );
+  }
+  if ((month != null && (month < 1 || month > 12)) ||
+      hour > 23 ||
+      minute > 59 ||
+      second > 59) {
+    return null;
   }
   final resolvedMonth =
       month ?? (day != null || time != null ? today.month : 1);

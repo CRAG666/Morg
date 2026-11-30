@@ -81,10 +81,16 @@ class SafStore implements NoteFolder {
 
   @override
   Future<String> label() => _labels.putIfAbsent(treeUri, () async {
-    final name = await _saf(
-      treeUri,
-      () => _provider.invokeMethod<String>('name', {'uri': treeUri}),
-    );
+    final String? name;
+    try {
+      name = await _saf(
+        treeUri,
+        () => _provider.invokeMethod<String>('name', {'uri': treeUri}),
+      );
+    } on FileSystemException {
+      _labels.remove(treeUri);
+      rethrow;
+    }
     final provider = _providers[Uri.parse(treeUri).authority];
     return [?provider, ?name].join(' · ').ifEmpty(location);
   });

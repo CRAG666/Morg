@@ -21,7 +21,11 @@ String? localPathForTree(String treeUri) {
     return null;
   }
   final [volume, ...path] = segments[1].split(':');
-  final root = volume == 'primary' ? '/storage/emulated/0' : '/storage/$volume';
+  final root = switch (volume) {
+    'primary' => '/storage/emulated/0',
+    'home' => '/storage/emulated/0/Documents',
+    _ => '/storage/$volume',
+  };
   return p.join(root, path.join(':'));
 }
 

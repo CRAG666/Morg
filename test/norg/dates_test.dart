@@ -110,4 +110,18 @@ void main() {
       DateTime(2027, 3, 30),
     );
   });
+
+  test('text that is not a date in Norg gives no date', () {
+    for (final text in [
+      '5 de mayo',
+      '5 May 2026 3:00 pm',
+      '-0200 May',
+      '2026-13-05',
+      '2026-00-10',
+      '25:00',
+      '5 May 2026 10:75',
+    ]) {
+      expect(parse(text), isNull, reason: text);
+    }
+  });
 }

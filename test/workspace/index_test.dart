@@ -64,6 +64,14 @@ void main() {
     expect(title('folder0/note0.norg'), 'Saved');
   });
 
+  test('a change synced after a save in the app is picked up', () async {
+    await index.refresh();
+    index.updated('folder0/note0.norg', '* Saved');
+    File('${root.path}/folder0/note0.norg').writeAsStringSync('* Synced');
+    await index.refresh();
+    expect(title('folder0/note0.norg'), 'Synced');
+  });
+
   test('an unreadable note does not stop the others being indexed', () async {
     store.unreadable.add('folder0/note0.norg');
     await index.refresh();

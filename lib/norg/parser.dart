@@ -41,6 +41,7 @@ final _carryoverLine = RegExp(
 );
 final _extension = RegExp(r'^\(([^)]*)\)\s+(.*)$');
 final _tableSeparator = RegExp(r'^[\s|:+\-]+$');
+final _cellSeparator = RegExp(r'(?<!\\)\|');
 final _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
 // Lines are counted like source.split('\n'), as every edit does; a lone \r or \f does not end a line.
@@ -380,7 +381,7 @@ List<List<List<Inline>>> _tableRows(List<String> body) => [
   for (final line in body.map((line) => line.trim()))
     if (line.isNotEmpty && !_tableSeparator.hasMatch(line))
       [
-        for (final cell in _stripPipes(line).split('|'))
+        for (final cell in _stripPipes(line).split(_cellSeparator))
           parseInline(cell.trim()),
       ],
 ];

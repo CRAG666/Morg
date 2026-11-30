@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
@@ -68,28 +70,42 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   });
 
   Future<void> _open(Widget screen) async {
+    if (!mounted) return;
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => screen));
     if (mounted) _refresh();
   }
 
-  Future<void> _openNote(String path, {String? contents}) async {
-    final ref = NoteRef(_store, path);
-    if (!await _store.exists(path)) {
-      if (!mounted) return;
-      await createNote(
-        ref,
-        author: MorgSettingsScope.of(context).config.author,
-        contents: contents,
-      );
+  Future<void> _opening(String path, Future<void> Function() action) async {
+    try {
+      await action();
+    } on FileSystemException catch (error) {
+      if (mounted) {
+        context.notify((l10n) => l10n.couldNotOpenBecause(path, '$error'));
+      }
     }
-    await _open(DocumentScreen(note: ref));
   }
 
-  Future<void> _openJournal(DateTime date) async {
+  Future<void> _openNote(String path, {String? contents}) =>
+      _opening(path, () async {
+        final ref = NoteRef(_store, path);
+        if (!await _store.exists(path)) {
+          if (!mounted) return;
+          await createNote(
+            ref,
+            author: MorgSettingsScope.of(context).config.author,
+            contents: contents,
+          );
+        }
+        await _open(DocumentScreen(note: ref));
+      });
+
+  Future<void> _openJournal(DateTime date) {
     final config = MorgSettingsScope.of(context).config;
-    final ref = await journalEntry(_store, config, date);
-    await _open(DocumentScreen(note: ref));
+    return _opening(journalEntryPath(config, date), () async {
+      final ref = await journalEntry(_store, config, date);
+      await _open(DocumentScreen(note: ref));
+    });
   }
 
   Future<void> _pickJournalDate() async {
@@ -103,25 +119,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (date != null) await _openJournal(date);
   }
 
-  Future<void> _summary() async {
+  Future<void> _summary() {
     final l10n = context.l10n;
-    final index = WorkspaceIndex.of(_store);
-    await index.refresh();
-    final summary = workspaceSummary(
-      index.notes.value ?? const [],
-      uncategorized: l10n.uncategorized,
-    );
-    if (await _store.exists(_summaryFile)) {
-      if (!mounted) return;
-      final replace = await confirm(
-        context,
-        content: l10n.replaceFileQuestion(_summaryFile),
-        accept: l10n.replace,
+    return _opening(_summaryFile, () async {
+      final index = WorkspaceIndex.of(_store);
+      await index.refresh();
+      final summary = workspaceSummary(
+        index.notes.value ?? const [],
+        uncategorized: l10n.uncategorized,
       );
-      if (!(replace ?? false)) return;
-    }
-    await _store.write(_summaryFile, '$summary\n');
-    await _open(DocumentScreen(note: NoteRef(_store, _summaryFile)));
+      if (await _store.exists(_summaryFile)) {
+        if (!mounted) return;
+        final replace = await confirm(
+          context,
+          content: l10n.replaceFileQuestion(_summaryFile),
+          accept: l10n.replace,
+        );
+        if (!(replace ?? false)) return;
+      }
+      await _store.write(_summaryFile, '$summary\n');
+      await _open(DocumentScreen(note: NoteRef(_store, _summaryFile)));
+    });
   }
 
   Future<void> _createNote() async {

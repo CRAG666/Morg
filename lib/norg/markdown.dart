@@ -1,9 +1,13 @@
+import 'dart:math';
+
 import 'package:path/path.dart' as p;
 
 import 'ast.dart';
 import 'targets.dart';
 
-final _special = RegExp(r'([\\`*_\[\]<])');
+final _special = RegExp(r'([\\`*_\[\]<~])');
+// Text that Markdown would read as a heading, list or quote at the start of a block.
+final _blockMarker = RegExp(r'^(\s*)([#+\->]|\d+(?=[.)]))(?=[.)]?(\s|$))');
 final _slugIgnored = RegExp(r'[^\p{L}\p{N}\s-]', unicode: true);
 
 String _slug(String title) => title
@@ -43,15 +47,8 @@ class _MarkdownWriter {
       '${'#' * (level > 6 ? 6 : level)} ${_inlines(title)}',
       ..._blocks(children),
     ],
-    Paragraph(:final content) => [_inlines(content)],
-    ListBlock(:final items) => [
-      [
-        for (final item in items)
-          '${'    ' * (item.level - 1)}'
-              '${item.kind == NestableKind.ordered ? '1.' : '-'} '
-              '${_checkbox(item.status)}${_inlines(item.content)}',
-      ].join('\n'),
-    ],
+    Paragraph(:final content) => [_literalStart(_inlines(content))],
+    ListBlock(:final items) => [_list(items)],
     QuoteBlock(lines: final quoteLines) => [
       [
         for (final line in quoteLines)
@@ -78,7 +75,7 @@ class _MarkdownWriter {
     ],
     RangedBlock(name: 'comment') => const [],
     RangedBlock(:final children) => _blocks(children),
-    InfirmTag(name: 'image', :final params) => ['![]($params)'],
+    InfirmTag(name: 'image', :final params) => ['![](${_url(params)})'],
     ImageBlock(:final format, :final data) => [
       '![](data:image/$format;base64,$data)',
     ],
@@ -89,6 +86,26 @@ class _MarkdownWriter {
     TableBlock() || InfirmTag() || DelimiterLine() => const [],
   };
 
+  String _literalStart(String text) => text.replaceFirstMapped(
+    _blockMarker,
+    (match) => match[2]!.startsWith(RegExp(r'\d'))
+        ? '${match[1]}${match[2]}\\'
+        : '${match[1]}\\${match[2]}',
+  );
+
+  // Nesting goes at most one level deeper than the item above; Markdown reads
+  // any deeper indentation as a code block.
+  String _list(List<ListItem> items) {
+    final base = items.map((item) => item.level).reduce(min);
+    var depth = -1;
+    return [
+      for (final item in items)
+        '${'    ' * (depth = min(item.level - base, depth + 1))}'
+            '${item.kind == NestableKind.ordered ? '1.' : '-'} '
+            '${_checkbox(item.status)}${_literalStart(_inlines(item.content))}',
+    ].join('\n');
+  }
+
   String _checkbox(TodoStatus? status) => switch (status) {
     null => '',
     TodoStatus.done => '[x] ',
@@ -96,7 +113,7 @@ class _MarkdownWriter {
   };
 
   String _row(List<List<Inline>> cells) =>
-      '| ${cells.map(_inlines).join(' | ')} |';
+      '| ${cells.map((cell) => _inlines(cell).replaceAll('|', r'\|')).join(' | ')} |';
 
   String _inlines(List<Inline> nodes) => nodes.map(_inline).join();
 
@@ -139,8 +156,11 @@ class _MarkdownWriter {
         when match[1] == '^') {
       return '[^${_slug(match[2]!)}]';
     }
-    return '[$label](${_destination(target)})';
+    return '[$label](${_url(_destination(target))})';
   }
+
+  String _url(String destination) =>
+      destination.contains(RegExp(r'\s')) ? '<$destination>' : destination;
 
   String _destination(String target) {
     if (Uri.tryParse(target) case final uri? when uri.hasScheme) return target;

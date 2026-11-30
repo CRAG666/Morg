@@ -107,15 +107,21 @@ class WorkspaceIndex {
 
   Future<void> load() => _loaded ??= _loadCache();
 
-  Future<void> refresh() async {
+  // Marked as scanning from the call on, so edits made while the cache loads are kept too.
+  Future<void> refresh() => _scanning ??= () async {
     await load();
-    return _scanning ??= _scan().whenComplete(() => _scanning = null);
+    await _scan();
+  }().whenComplete(() => _scanning = null);
+
+  // While the cache loads or a scan runs, a touched note keeps this version:
+  // neither the cache nor the scan's older read replaces it. Otherwise the next
+  // scan reads it again, so a later change from a sync is picked up.
+  void _touch(String path) {
+    if (notes.value == null || _scanning != null) _touched.add(path);
   }
 
-  // A touched note keeps this version until the next scan ends: neither the
-  // cache being loaded nor a read made by a running scan replaces it.
   void updated(String path, String source) {
-    _touched.add(path);
+    _touch(path);
     _byPath[path] = IndexedNote(
       NoteRef(store, path),
       source,
@@ -126,7 +132,7 @@ class WorkspaceIndex {
   }
 
   void removed(String path) {
-    _touched.add(path);
+    _touch(path);
     _stamps.remove(path);
     if (_byPath.remove(path) != null && notes.value != null) _publish();
   }
