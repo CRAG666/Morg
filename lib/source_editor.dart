@@ -17,6 +17,8 @@ class ListContinuation extends TextInputFormatter {
     final cursor = newValue.selection.baseOffset;
     final text = newValue.text;
     final insertedNewline =
+        cursor > 0 &&
+        cursor <= text.length &&
         newValue.selection.isCollapsed &&
         oldValue.selection.isCollapsed &&
         text.length == oldValue.text.length + 1 &&
@@ -59,7 +61,11 @@ class CompletionBar extends StatelessWidget {
     builder: (context, _) {
       final value = controller.value;
       final cursor = value.selection.baseOffset;
-      final match = cursor < 0 || !value.selection.isCollapsed
+      // The keyboard can report a cursor beyond the text right after switching fields.
+      final match =
+          cursor < 0 ||
+              cursor > value.text.length ||
+              !value.selection.isCollapsed
           ? null
           : _openLink.firstMatch(value.text.substring(0, cursor));
       final options = match == null

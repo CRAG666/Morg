@@ -23,6 +23,18 @@ import 'l10n/l10n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Release builds draw a failed widget as a grey box as tall as its constraints
+  // allow, which in a note hides every element below it; a line of text keeps
+  // the rest of the note usable and says what went wrong.
+  if (kReleaseMode) {
+    ErrorWidget.builder = (details) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Text(
+        '${details.exception}',
+        style: const TextStyle(color: Color(0xFFE06C75), fontSize: 12),
+      ),
+    );
+  }
   final store = await SettingsStore.open(rootBundle);
   final controller = SettingsController(store, await store.load());
   runApp(MorgSettingsScope(controller: controller, child: const MorgApp()));
