@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-typedef LinkCompletions = List<String> Function(String query);
+typedef LinkCompletions = Iterable<String> Function(String query);
 
 final _iterable = RegExp(r'^(\s*)(-+|~+|>+)(\s+)(\([^)]*\)\s+)?(.*)$');
 final _openLink = RegExp(r'\{([^{}\n]*)$');

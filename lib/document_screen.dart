@@ -44,6 +44,15 @@ enum _DocumentAction {
   delete,
 }
 
+final _lowered = Expando<List<(String, String)>>();
+
+List<(String, String)> _lowerCased(
+  Object version,
+  Iterable<String> Function() items,
+) => _lowered[version] ??= [
+  for (final item in items()) (item, item.toLowerCase()),
+];
+
 class DocumentScreen extends StatefulWidget {
   const DocumentScreen({
     super.key,
@@ -114,22 +123,33 @@ class _DocumentScreenState extends State<DocumentScreen> {
     }
   }
 
-  List<String> _completions(String query) {
+  // Candidates are lowercased once per version of the targets or the note
+  // list, not on every keystroke, and produced lazily so the bar stops at
+  // the first matches it shows.
+  Iterable<String> _completions(String query) sync* {
     final match = _queryPrefix.firstMatch(query);
     final prefix = match?[1] ?? '';
     final needle = query.substring(match?.end ?? 0).toLowerCase();
-    final candidates = [
-      if (!prefix.startsWith(':')) ..._targets.locations,
-      if (prefix.isEmpty || prefix.startsWith(':'))
-        for (final note in _index?.notes.value ?? const <IndexedNote>[])
-          ':\$/${p.posix.withoutExtension(note.ref.path)}:',
-    ];
-    return [
-      for (final candidate in candidates)
-        if (candidate.startsWith(prefix.isEmpty ? '' : prefix[0]) &&
-            candidate.toLowerCase().contains(needle))
-          candidate,
-    ];
+    final first = prefix.isEmpty ? '' : prefix[0];
+    Iterable<String> matching(List<(String, String)> candidates) => candidates
+        .where((c) => c.$1.startsWith(first) && c.$2.contains(needle))
+        .map((c) => c.$1);
+    if (!prefix.startsWith(':')) {
+      final targets = _targets;
+      yield* matching(_lowerCased(targets, () => targets.locations));
+    }
+    final notes = _index?.notes.value;
+    if (notes != null && (prefix.isEmpty || prefix.startsWith(':'))) {
+      yield* matching(
+        _lowerCased(
+          notes,
+          () => [
+            for (final note in notes)
+              ':\$/${p.posix.withoutExtension(note.ref.path)}:',
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _load() async {

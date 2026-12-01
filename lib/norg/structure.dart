@@ -228,8 +228,19 @@ String? deleteElement(String source, List<Block> blocks, int line) {
   return lines.join('\n');
 }
 
-(int done, int total)? progressOfHeading(Heading heading) =>
-    _progress(heading.children.whereType<Heading>().map((child) => child.task));
+// Kept per heading: a heading row is built on every scroll into view, and a
+// heading object only changes when its section is parsed again.
+final _headingProgress = Expando<(int, int)>();
+const _noProgress = (-1, -1);
+
+(int done, int total)? progressOfHeading(Heading heading) {
+  final progress = _headingProgress[heading] ??=
+      _progress(
+        heading.children.whereType<Heading>().map((child) => child.task),
+      ) ??
+      _noProgress;
+  return progress == _noProgress ? null : progress;
+}
 
 List<(int done, int total)?> progressOfItems(List<ListItem> items) {
   final done = List.filled(items.length, 0);

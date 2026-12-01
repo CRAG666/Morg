@@ -66,7 +66,7 @@ class IndexedNote {
 const _concurrency = 8;
 const _publishEvery = 24;
 const _publishInterval = Duration(milliseconds: 300);
-const _cacheVersion = 1;
+const _cacheVersion = 2;
 
 typedef _Stamp = (int? modified, int? size);
 typedef _Cached = (String path, int? modified, int? size, String source);
@@ -112,6 +112,10 @@ class WorkspaceIndex {
 
   static final _indexes = <String, WorkspaceIndex>{};
 
+  // Lets a test open the index again as after a restart.
+  @visibleForTesting
+  static void forget(NoteStore store) => _indexes.remove(store.id);
+
   final NoteFolder store;
   final notes = ValueNotifier<List<IndexedNote>?>(null);
   final refreshing = ValueNotifier(false);
@@ -122,6 +126,7 @@ class WorkspaceIndex {
   var _list = <IndexedNote>[];
   var _listStale = true;
   TaskIndex? _tasks;
+  var _superseded = 0;
   final _stamps = <String, _Stamp>{};
   Future<void>? _loaded;
   Future<void>? _scanning;
@@ -267,7 +272,9 @@ class WorkspaceIndex {
         }
       }
       if (unpublished || notes.value == null) _publish();
-      if (changed.isNotEmpty || gone.isNotEmpty) await _saveCache();
+      if (changed.isNotEmpty || gone.isNotEmpty) {
+        await _saveCache(changed, gone);
+      }
     } finally {
       _touched.clear();
       refreshing.value = false;
@@ -279,34 +286,61 @@ class WorkspaceIndex {
     if (kIsWeb || !store.persistent) return null;
     final directory = await getApplicationSupportDirectory();
     final name = sha1.convert(utf8.encode(store.id));
-    return File(p.join(directory.path, 'index', '$name.json'));
+    return File(p.join(directory.path, 'index', '$name.log'));
   }
 
   Future<void> _loadCache() async {
     final file = await _cacheFile();
-    if (file == null || !await file.exists()) return;
-    final cached = await compute(_decodeCache, await file.readAsString());
+    if (file == null) return;
+    // The cache before 1.3.3 was one JSON file per workspace.
+    final legacy = File(p.setExtension(file.path, '.json'));
+    if (await legacy.exists()) await legacy.delete();
+    if (!await file.exists()) return;
+    final (cached, superseded) = await compute(
+      _decodeCache,
+      await file.readAsString(),
+    );
     if (cached == null) {
       await file.delete();
       return;
     }
+    _superseded = superseded;
     for (final (note, parsed) in cached) {
       if (!_touched.contains(note.$1)) _add(note, parsed);
     }
     _publish();
   }
 
-  Future<void> _saveCache() async {
+  // The cache is a log: a scan appends the notes it read and the ones that are
+  // gone, O(changed) instead of rewriting the workspace. Once the superseded
+  // lines outnumber the notes it is rewritten whole, so the log stays under
+  // about twice the live notes and rewriting costs O(1) per appended line,
+  // amortized.
+  Future<void> _saveCache(List<NoteEntry> changed, List<String> gone) async {
     final file = await _cacheFile();
     if (file == null) return;
-    await compute(_writeCache, (
-      file.path,
-      [
-        for (final note in _byPath.values)
-          if (_stamps[note.ref.path] case (final modified, final size))
-            (note.ref.path, modified, size, note.source),
-      ],
-    ));
+    final puts = [
+      for (final entry in changed)
+        if ((_byPath[entry.path], _stamps[entry.path]) case (
+          final note?,
+          (final modified, final size),
+        ))
+          (entry.path, modified, size, note.source),
+    ];
+    _superseded += puts.length + gone.length;
+    if (_superseded > max(64, _byPath.length) || !await file.exists()) {
+      _superseded = 0;
+      await compute(_writeCache, (
+        file.path,
+        [
+          for (final note in _byPath.values)
+            if (_stamps[note.ref.path] case (final modified, final size))
+              (note.ref.path, modified, size, note.source),
+        ],
+      ));
+    } else {
+      await compute(_appendCache, (file.path, puts, gone));
+    }
   }
 }
 
@@ -317,46 +351,70 @@ List<_Parsed?> _parseAll(List<String?> sources) => [
   for (final source in sources) source == null ? null : _parse(source),
 ];
 
-List<(_Cached, _Parsed)>? _decodeCache(String json) {
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(json);
-  } on FormatException {
-    return null;
-  }
-  if (decoded case {
-    'version': _cacheVersion,
-    'notes': final List<Object?> notes,
-  }) {
-    final cached = <(_Cached, _Parsed)>[];
-    for (final note in notes) {
-      if (note case [
+// Replays the log: a later line for a path replaces an earlier one, a
+// one-element line removes it. A torn last line (cut short by a crash) ends
+// the replay with what was read before it. Also counts superseded lines.
+(List<(_Cached, _Parsed)>?, int) _decodeCache(String log) {
+  final lines = const LineSplitter().convert(log);
+  if (lines.isEmpty || lines.first != _cacheHeader) return (null, 0);
+  final notes = <String, _Cached>{};
+  var entries = 0;
+  for (final line in lines.skip(1)) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(line);
+    } on FormatException {
+      break;
+    }
+    entries++;
+    switch (decoded) {
+      case [final String path]:
+        notes.remove(path);
+      case [
         final String path,
         final int? modified,
         final int? size,
         final String source,
-      ]) {
-        cached.add(((path, modified, size, source), _parse(source)));
-      } else {
-        return null;
-      }
+      ]:
+        notes[path] = (path, modified, size, source);
+      default:
+        return (null, 0);
     }
-    return cached;
   }
-  return null;
+  return (
+    [for (final note in notes.values) (note, _parse(note.$4))],
+    entries - notes.length,
+  );
+}
+
+final _cacheHeader = jsonEncode({'version': _cacheVersion});
+
+String _cacheLine(_Cached note) {
+  final (path, modified, size, source) = note;
+  return jsonEncode([path, modified, size, source]);
+}
+
+void _appendCache((String, List<_Cached>, List<String>) changes) {
+  final (path, puts, gone) = changes;
+  File(path).writeAsStringSync(
+    [
+      for (final note in puts) _cacheLine(note),
+      for (final removed in gone) jsonEncode([removed]),
+    ].map((line) => '$line\n').join(),
+    mode: FileMode.append,
+    flush: true,
+  );
 }
 
 void _writeCache((String, List<_Cached>) cache) {
   final (path, notes) = cache;
   final file = File('$path.tmp')..parent.createSync(recursive: true);
   file.writeAsStringSync(
-    jsonEncode({
-      'version': _cacheVersion,
-      'notes': [
-        for (final (path, modified, size, source) in notes)
-          [path, modified, size, source],
-      ],
-    }),
+    [
+      _cacheHeader,
+      for (final note in notes) _cacheLine(note),
+    ].map((line) => '$line\n').join(),
+    flush: true,
   );
   file.renameSync(path);
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:morg/workspace/index.dart';
 import 'package:morg/workspace/store.dart';
 
@@ -126,5 +127,86 @@ void main() {
     index.updated('folder0/note3.norg', '* In Morg\n');
     await scan;
     expect(title('folder0/note3.norg'), 'In Morg');
+  });
+
+  group('cache', () {
+    Future<File> log() async {
+      final folder = Directory(
+        '${(await getApplicationSupportDirectory()).path}/index',
+      );
+      return folder.listSync().whereType<File>().single;
+    }
+
+    WorkspaceIndex reopen() {
+      WorkspaceIndex.forget(store);
+      return WorkspaceIndex.of(store);
+    }
+
+    test(
+      'a reopened index comes from the cache without reading notes',
+      () async {
+        await index.refresh();
+        store.reads = 0;
+        final reopened = reopen();
+        await reopened.load();
+        expect(reopened.notes.value, hasLength(12));
+        expect(store.reads, 0);
+      },
+    );
+
+    test('changes and deletions are appended and survive reopening', () async {
+      await index.refresh();
+      final written = (await log()).readAsLinesSync().length;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      File('${root.path}/folder0/note0.norg').writeAsStringSync('* Edited\n');
+      File('${root.path}/folder1/note1.norg').deleteSync();
+      await index.refresh();
+      expect((await log()).readAsLinesSync(), hasLength(written + 2));
+      final reopened = reopen();
+      await reopened.load();
+      final paths = {for (final note in reopened.notes.value!) note.ref.path};
+      expect(paths, hasLength(11));
+      expect(paths, isNot(contains('folder1/note1.norg')));
+      expect(
+        reopened.notes.value!
+            .firstWhere((note) => note.ref.path == 'folder0/note0.norg')
+            .title,
+        'Edited',
+      );
+    });
+
+    test('a line cut short by a crash is ignored', () async {
+      await index.refresh();
+      (await log()).writeAsStringSync(
+        '["folder0/note0.norg", 1, 2, "* Tor',
+        mode: FileMode.append,
+      );
+      final reopened = reopen();
+      await reopened.load();
+      expect(reopened.notes.value, hasLength(12));
+    });
+
+    test(
+      'the log is compacted once superseded lines outnumber notes',
+      () async {
+        await index.refresh();
+        for (var round = 0; round < 7; round++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          for (var i = 0; i < 12; i++) {
+            File('${root.path}/folder${i % 3}/note$i.norg')
+                .writeAsStringSync('* Round $round $i\n');
+          }
+          await index.refresh();
+        }
+        final lines = (await log()).readAsLinesSync().length;
+        expect(lines, lessThanOrEqualTo(1 + 12 + 64));
+        final reopened = reopen();
+        await reopened.load();
+        expect(
+          {for (final note in reopened.notes.value!) note.title},
+          {for (var i = 0; i < 12; i++) 'Round 6 $i'},
+        );
+      },
+    );
   });
 }

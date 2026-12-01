@@ -1004,9 +1004,19 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final rows = _visibleRows;
-      final index = rows.indexWhere((row) => row.range.end > line);
+      if (rows.isEmpty) return;
+      // Rows are in document order: the last one starting at or before the
+      // line is found by binary search, O(log rows).
+      var low = 0;
+      var high = rows.length;
+      while (low < high) {
+        final middle = (low + high) >> 1;
+        rows[middle].range.start <= line ? low = middle + 1 : high = middle;
+      }
+      var index = max(0, low - 1);
+      if (rows[index].range.end <= line && index + 1 < rows.length) index++;
       _listController.animateToItem(
-        index: index < 0 ? rows.length - 1 : index,
+        index: index,
         scrollController: _scrollController,
         alignment: 0,
         duration: (_) => const Duration(milliseconds: 300),
