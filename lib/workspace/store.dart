@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -117,17 +118,24 @@ class LocalStore implements NoteFolder {
 
   File _file(String path) => File(p.join(root.path, path));
 
+  // One stat per entry, done in a background isolate: listing a folder of
+  // thousands of notes no longer awaits each stat in turn on the UI isolate.
   @override
-  Future<List<NoteEntry>> list(String directory) async => [
-    await for (final entity in Directory(p.join(root.path, directory)).list())
-      if (await entity.stat() case final stat)
-        NoteEntry(
-          p.relative(entity.path, from: root.path),
-          isDirectory: stat.type == FileSystemEntityType.directory,
-          modified: stat.modified.millisecondsSinceEpoch,
-          size: stat.size,
-        ),
-  ];
+  Future<List<NoteEntry>> list(String directory) {
+    final rootPath = root.path;
+    return Isolate.run(
+      () => [
+        for (final entity in Directory(p.join(rootPath, directory)).listSync())
+          if (entity.statSync() case final stat)
+            NoteEntry(
+              p.relative(entity.path, from: rootPath),
+              isDirectory: stat.type == FileSystemEntityType.directory,
+              modified: stat.modified.millisecondsSinceEpoch,
+              size: stat.size,
+            ),
+      ],
+    );
+  }
 
   @override
   Future<bool> exists(String path) => _file(path).exists();

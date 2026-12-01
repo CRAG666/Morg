@@ -51,25 +51,33 @@ class _Dated {
 int _rank(TodoStatus? status) =>
     status == null ? _statusOrder.length : _statusOrder.indexOf(status);
 
-bool Function(String text) _matcher(String query) {
-  final terms = query.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty);
-  final alternatives = [
-    for (final term in terms)
-      [
-        for (final option in term.split('|'))
-          if (option.isNotEmpty) option,
-      ],
-  ];
-  return (text) {
-    final lower = text.toLowerCase();
-    return alternatives.every(
-      (options) => options.any(
-        (option) => option.toLowerCase() == option
-            ? lower.contains(option)
-            : text.contains(option),
-      ),
-    );
-  };
+class _Query {
+  _Query(String query)
+    : _alternatives = [
+        for (final term in query.trim().split(RegExp(r'\s+')))
+          if (term.isNotEmpty)
+            [
+              for (final option in term.split('|'))
+                if (option.isNotEmpty) option,
+            ],
+      ];
+
+  // Every term (one of its | options) must appear; a lowercase option ignores case.
+  final List<List<String>> _alternatives;
+
+  bool _contains(String text, String lower) => _alternatives.every(
+    (options) => options.any(
+      (option) => option.toLowerCase() == option
+          ? lower.contains(option)
+          : text.contains(option),
+    ),
+  );
+
+  bool matches(String text) => _contains(text, text.toLowerCase());
+
+  // What a line matches, the whole note contains: notes that cannot match are
+  // skipped without scanning their lines one by one.
+  bool mayMatch(IndexedNote note) => _contains(note.source, note.lowerSource);
 }
 
 class FindScreen extends StatefulWidget {
@@ -90,6 +98,7 @@ class _FindScreenState extends State<FindScreen> {
   late final _index = WorkspaceIndex.of(widget.workspace.store);
   final _query = TextEditingController();
   final _statuses = {..._statusOrder}..removeAll(_closed);
+  Widget? _shown;
 
   @override
   void initState() {
@@ -193,14 +202,21 @@ class _FindScreenState extends State<FindScreen> {
       ),
       body: ValueListenableBuilder(
         valueListenable: _index.notes,
-        builder: (context, notes, _) => notes == null
-            ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
-                children: [
-                  for (final tab in [_searchResults, _agenda, _taskList])
-                    Builder(builder: (_) => tab(notes)),
-                ],
-              ),
+        builder: (context, notes, _) {
+          // A note saved from a screen opened on top updates the index; this
+          // screen catches up when it is shown again instead of recomputing unseen.
+          if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+            if (_shown case final shown?) return shown;
+          }
+          return _shown = notes == null
+              ? const Center(child: CircularProgressIndicator())
+              : TabBarView(
+                  children: [
+                    for (final tab in [_searchResults, _agenda, _taskList])
+                      Builder(builder: (_) => tab(notes)),
+                  ],
+                );
+        },
       ),
     ),
   );
@@ -210,14 +226,17 @@ class _FindScreenState extends State<FindScreen> {
   Widget _searchResults(List<IndexedNote> notes) {
     final query = _query.text.trim();
     if (query.isEmpty) return const SizedBox.shrink();
-    final matches = _matcher(query);
+    final search = _Query(query);
     final results = <_Match>[];
     for (final note in notes) {
       if (results.length >= _maxMatches) break;
-      if (matches(note.title)) results.add(_Match(note, 0, note.title));
+      if (search.matches(note.title)) {
+        results.add(_Match(note, 0, note.title));
+      }
+      if (!search.mayMatch(note)) continue;
       for (final (line, text) in note.lines.indexed) {
         if (results.length >= _maxMatches) break;
-        if (text.trim().isNotEmpty && matches(text)) {
+        if (text.trim().isNotEmpty && search.matches(text)) {
           results.add(_Match(note, line, text.trim()));
         }
       }
@@ -256,10 +275,10 @@ class _FindScreenState extends State<FindScreen> {
   }
 
   Iterable<_NoteTask> _tasks(List<IndexedNote> notes) sync* {
-    final matches = _matcher(_query.text);
+    final search = _Query(_query.text);
     for (final note in notes) {
       for (final task in note.tasks) {
-        if (matches(task.title)) yield _NoteTask(note, task);
+        if (search.matches(task.title)) yield _NoteTask(note, task);
       }
     }
   }
@@ -308,16 +327,17 @@ class _FindScreenState extends State<FindScreen> {
   Widget _taskList(List<IndexedNote> notes) {
     final today = DateTime.now();
     final far = DateTime(9999);
-    final due = {
+    // Sort keys computed once per task, not per comparison.
+    final keyed = [
       for (final entry in _tasks(notes))
         if (_statuses.contains(entry.task.status))
-          entry: entry.task.date('<', today: today) ?? far,
-    };
-    final tasks = due.keys.toList()
-      ..sort((a, b) {
-        final byStatus = _rank(a.task.status) - _rank(b.task.status);
-        return byStatus != 0 ? byStatus : due[a]!.compareTo(due[b]!);
-      });
+          (
+            _rank(entry.task.status),
+            entry.task.date('<', today: today) ?? far,
+            entry,
+          ),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2.compareTo(b.$2));
+    final tasks = [for (final (_, _, entry) in keyed) entry];
     return Column(
       children: [
         SizedBox(
@@ -409,23 +429,26 @@ class _FindScreenState extends State<FindScreen> {
         style: Theme.of(context).textTheme.titleSmall?.copyWith(color: color),
       ),
     );
-    return ListView(
-      children: [
-        if (overdue.isNotEmpty) ...[
-          header(
-            context.l10n.overdue,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          for (final item in overdue)
-            _taskTile(item.entry, date: _dateLabel(item)),
-        ],
-        for (final (index, item) in upcoming.indexed) ...[
-          if (index == 0 ||
-              !DateUtils.isSameDay(upcoming[index - 1].date, item.date))
-            header(_dayHeader(item.date, today)),
-          _taskTile(item.entry, date: _dateLabel(item)),
-        ],
+    // Rows are described first and built only when scrolled into view.
+    final rows = <Widget Function()>[
+      if (overdue.isNotEmpty) ...[
+        () => header(
+          context.l10n.overdue,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        for (final item in overdue)
+          () => _taskTile(item.entry, date: _dateLabel(item)),
       ],
+      for (final (index, item) in upcoming.indexed) ...[
+        if (index == 0 ||
+            !DateUtils.isSameDay(upcoming[index - 1].date, item.date))
+          () => header(_dayHeader(item.date, today)),
+        () => _taskTile(item.entry, date: _dateLabel(item)),
+      ],
+    ];
+    return ListView.builder(
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index](),
     );
   }
 }

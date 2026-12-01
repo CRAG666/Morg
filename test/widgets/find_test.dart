@@ -65,4 +65,21 @@ void main() {
     expect(saved, isNot(changed));
     expect(saved, contains('Added in Neovim'));
   });
+
+  testWidgets('search matches whole lines and note titles', (tester) async {
+    final notes = MemoryStore('find-lines', {
+      'apart.norg': '* One\n  alpha here\n  beta there\n',
+      'together.norg': '* Two\n  alpha and beta\n',
+      'shopping list.norg': 'nothing relevant\n',
+    });
+    await pumpApp(tester, FindScreen(workspace: Workspace('find', notes)));
+    await tester.enterText(find.byType(TextField), 'alpha beta');
+    await settle(tester);
+    expect(find.text('alpha and beta'), findsOneWidget);
+    expect(find.text('alpha here'), findsNothing);
+    expect(find.text('One'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'shopping');
+    await settle(tester);
+    expect(find.text('shopping list'), findsOneWidget);
+  });
 }

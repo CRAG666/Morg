@@ -41,16 +41,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<List<NoteEntry>> _list() async {
     final entries = await _store.list(widget.directory);
-    return entries
-        .where((entry) => !entry.name.startsWith('.'))
-        .where((entry) => entry.isDirectory || entry.name.endsWith('.norg'))
-        .toList()
-      ..sort((a, b) {
-        final byKind = (a.isDirectory ? 0 : 1) - (b.isDirectory ? 0 : 1);
-        return byKind != 0
-            ? byKind
-            : a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+    // Folders first, then by name ignoring case; keys are computed once per entry.
+    final keyed = [
+      for (final entry in entries)
+        if (!entry.name.startsWith('.') &&
+            (entry.isDirectory || entry.name.endsWith('.norg')))
+          (entry.isDirectory ? 0 : 1, entry.name.toLowerCase(), entry),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2.compareTo(b.$2));
+    return [for (final (_, _, entry) in keyed) entry];
   }
 
   @override
@@ -230,40 +228,40 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ),
           AsyncSnapshot(data: final entries?) => RefreshIndicator(
             onRefresh: () async => _refresh(),
-            child: ListView(
-              children: [
-                for (final entry in entries)
-                  ListTile(
-                    leading: Icon(switch (entry) {
-                      NoteEntry(isDirectory: true) => Icons.folder,
-                      _ when entry.name.contains('.sync-conflict-') =>
-                        Icons.warning_amber,
-                      _ => Icons.description_outlined,
-                    }),
-                    subtitle: entry.name.contains('.sync-conflict-')
-                        ? Text(context.l10n.syncConflict)
-                        : null,
-                    title: Text(
-                      entry.isDirectory
-                          ? entry.name
-                          : p.posix.basenameWithoutExtension(entry.name),
-                    ),
-                    onLongPress: entry.isDirectory
-                        ? null
-                        : () =>
-                              deleteNote(context, NoteRef(_store, entry.path)),
-                    onTap: () => entry.isDirectory
-                        ? _open(
-                            WorkspaceScreen(
-                              workspace: widget.workspace,
-                              directory: entry.path,
-                            ),
-                          )
-                        : _open(
-                            DocumentScreen(note: NoteRef(_store, entry.path)),
-                          ),
+            child: ListView.builder(
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return ListTile(
+                  leading: Icon(switch (entry) {
+                    NoteEntry(isDirectory: true) => Icons.folder,
+                    _ when entry.name.contains('.sync-conflict-') =>
+                      Icons.warning_amber,
+                    _ => Icons.description_outlined,
+                  }),
+                  subtitle: entry.name.contains('.sync-conflict-')
+                      ? Text(context.l10n.syncConflict)
+                      : null,
+                  title: Text(
+                    entry.isDirectory
+                        ? entry.name
+                        : p.posix.basenameWithoutExtension(entry.name),
                   ),
-              ],
+                  onLongPress: entry.isDirectory
+                      ? null
+                      : () => deleteNote(context, NoteRef(_store, entry.path)),
+                  onTap: () => entry.isDirectory
+                      ? _open(
+                          WorkspaceScreen(
+                            workspace: widget.workspace,
+                            directory: entry.path,
+                          ),
+                        )
+                      : _open(
+                          DocumentScreen(note: NoteRef(_store, entry.path)),
+                        ),
+                );
+              },
             ),
           ),
           _ => const Center(child: CircularProgressIndicator()),

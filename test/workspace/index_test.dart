@@ -72,6 +72,25 @@ void main() {
     expect(title('folder0/note0.norg'), 'Synced');
   });
 
+  test(
+    'a scan publishes a few times, and nothing when nothing changed',
+    () async {
+      for (var i = 12; i < 300; i++) {
+        File('${root.path}/many/note$i.norg')
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('* (-) Task $i\n');
+      }
+      var published = 0;
+      index.notes.addListener(() => published++);
+      await index.refresh();
+      expect(index.notes.value, hasLength(300));
+      expect(published, lessThan(300 ~/ 24));
+      published = 0;
+      await index.refresh();
+      expect(published, 0);
+    },
+  );
+
   test('an unreadable note does not stop the others being indexed', () async {
     store.unreadable.add('folder0/note0.norg');
     await index.refresh();

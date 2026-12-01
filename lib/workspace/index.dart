@@ -24,6 +24,8 @@ class IndexedNote {
 
   late final List<String> lines = source.split('\n');
 
+  late final String lowerSource = source.toLowerCase();
+
   late final List<TaskEntry> tasks = tasksOf(blocks).toList();
 
   late final Map<String, String> meta =
@@ -51,6 +53,7 @@ class IndexedNote {
 
 const _concurrency = 8;
 const _publishEvery = 24;
+const _publishInterval = Duration(milliseconds: 300);
 const _cacheVersion = 1;
 
 typedef _Stamp = (int? modified, int? size);
@@ -165,6 +168,11 @@ class WorkspaceIndex {
               _stamps[entry.path] != (entry.modified, entry.size))
             entry,
       ];
+      // Screens recompute on every publish, so publishing per batch made the
+      // first scan O(n²) in total; the first batch shows at once, later ones at
+      // most every _publishInterval, and nothing is republished unchanged.
+      var unpublished = gone.isNotEmpty;
+      final sincePublished = Stopwatch();
       for (var start = 0; start < changed.length; start += _publishEvery) {
         final group = changed.sublist(
           start,
@@ -185,10 +193,18 @@ class WorkspaceIndex {
             entry.size,
             sources[index]!,
           ), parsed[index]!);
+          unpublished = true;
         }
-        _publish();
+        if (!sincePublished.isRunning ||
+            sincePublished.elapsed >= _publishInterval) {
+          _publish();
+          unpublished = false;
+          sincePublished
+            ..reset()
+            ..start();
+        }
       }
-      _publish();
+      if (unpublished || notes.value == null) _publish();
       if (changed.isNotEmpty || gone.isNotEmpty) await _saveCache();
     } finally {
       _touched.clear();
