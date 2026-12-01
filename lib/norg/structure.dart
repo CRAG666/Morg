@@ -281,7 +281,7 @@ String progressLabel((int, int) progress) {
 const dateMarkers = ['<', '>', '@', '+'];
 
 class TaskEntry {
-  const TaskEntry(
+  TaskEntry(
     this.line,
     this.status,
     this.title,
@@ -294,13 +294,24 @@ class TaskEntry {
   final String title;
   final List<String> details;
   final String? recurrence;
+  // Dates depend only on the day they are resolved for, so each is parsed
+  // once per day; agenda and task lists then sort without parsing.
+  final _dates = <String, ((int, int, int), DateTime?)>{};
 
-  DateTime? date(String marker, {required DateTime today}) => marker == '+'
-      ? switch (recurrence) {
-          final text? => parseNorgTimestamp(text, today: today)?.next(today),
-          null => null,
-        }
-      : taskDate(details, marker, today: today);
+  DateTime? date(String marker, {required DateTime today}) {
+    final day = (today.year, today.month, today.day);
+    if (_dates[marker] case (final cached, final date) when cached == day) {
+      return date;
+    }
+    final date = marker == '+'
+        ? switch (recurrence) {
+            final text? => parseNorgTimestamp(text, today: today)?.next(today),
+            null => null,
+          }
+        : taskDate(details, marker, today: today);
+    _dates[marker] = (day, date);
+    return date;
+  }
 
   String? get priority => details
       .where((detail) => detail.startsWith('# '))

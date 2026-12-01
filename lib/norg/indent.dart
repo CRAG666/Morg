@@ -51,6 +51,10 @@ int? _headingColumn(String line) => switch (_headingPrefix.firstMatch(line)) {
     }
   }
 
+  // Headings by line, filled as they are walked: a delimiter's heading is
+  // always above it, so finding it is O(1) instead of a walk per delimiter.
+  final headingLines = <int, Heading>{};
+
   void walk(List<Block> blocks, int column) {
     Block? previous;
     for (final block in blocks) {
@@ -64,6 +68,7 @@ int? _headingColumn(String line) => switch (_headingPrefix.firstMatch(line)) {
       }
       switch (block) {
         case Heading(:final line, :final children):
+          headingLines[line] = block;
           set(line, 0);
           walk(children, headingContent(block));
         case ListBlock() || QuoteBlock():
@@ -96,7 +101,7 @@ int? _headingColumn(String line) => switch (_headingPrefix.firstMatch(line)) {
           while (above >= 0 && lines[above].trim().isEmpty) {
             above--;
           }
-          final heading = above < 0 ? null : headingAt(blocks, above);
+          final heading = headingLines[above];
           set(
             start,
             above < 0

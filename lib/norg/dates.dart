@@ -1,3 +1,5 @@
+import 'dart:math';
+
 const _englishMonths = [
   'january',
   'february',
@@ -72,27 +74,41 @@ class NorgTimestamp {
   final DateTime? end;
   final _Fields _fields;
 
+  // Starts from the last period before today's instead of stepping from the
+  // first occurrence, so it takes O(1) steps however old the date is. A period
+  // without the day (the 30th in February) is skipped. Days are checked in UTC,
+  // which is far cheaper than local time.
   DateTime next(DateTime today) {
-    final midnight = DateTime(today.year, today.month, today.day);
     final (:day, :month, :year, weekday: _, time: _, utc: _) = _fields;
-    if (!start.isBefore(midnight) || year != null || day == null) return start;
-    var next = start;
-    // A step that has no such day (e.g. the 30th in February) is skipped.
-    for (
-      var step = 1;
-      next.isBefore(midnight) || next.day != start.day;
-      step++
-    ) {
-      next = DateTime(
-        start.year + (month != null ? step : 0),
-        start.month + (month == null ? step : 0),
+    if (year != null || day == null) return start;
+    final midnight = DateTime(today.year, today.month, today.day);
+    if (!start.isBefore(midnight)) return start;
+    final yearly = month != null;
+    var step = max(
+      1,
+      yearly
+          ? today.year - start.year - 1
+          : (today.year - start.year) * 12 + today.month - start.month - 1,
+    );
+    while (true) {
+      final probe = DateTime.utc(
+        start.year + (yearly ? step : 0),
+        start.month + (yearly ? 0 : step),
         start.day,
-        start.hour,
-        start.minute,
-        start.second,
       );
+      if (probe.day == start.day) {
+        final next = DateTime(
+          probe.year,
+          probe.month,
+          probe.day,
+          start.hour,
+          start.minute,
+          start.second,
+        );
+        if (!next.isBefore(midnight)) return next;
+      }
+      step++;
     }
-    return next;
   }
 }
 
@@ -220,22 +236,23 @@ DateTime? _resolve(_Fields fields, DateTime today) {
       ? (0, 1)
       : (1, 0);
   for (var step = 0; step < (years + months == 0 ? 1 : 12); step++) {
-    final first = DateTime(
+    // The day is validated in UTC; only the result is built in local time.
+    final probe = DateTime.utc(
       resolvedYear + step * years,
       resolvedMonth + step * months,
+      resolvedDay,
     );
-    final date = utc
+    if (probe.day != resolvedDay) continue;
+    return utc
         ? DateTime.utc(
-            first.year,
-            first.month,
-            resolvedDay,
+            probe.year,
+            probe.month,
+            probe.day,
             hour,
             minute,
             second,
           ).toLocal()
-        : DateTime(first.year, first.month, resolvedDay, hour, minute, second);
-    final check = utc ? date.toUtc() : date;
-    if (check.month == first.month && check.day == resolvedDay) return date;
+        : DateTime(probe.year, probe.month, probe.day, hour, minute, second);
   }
   return null;
 }

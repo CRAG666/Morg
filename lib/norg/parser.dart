@@ -447,16 +447,28 @@ class _InlineParser {
   final List<int> codes;
   final _failedFrom = <int, int>{};
   final _failedVisits = <int, Uint8List>{};
+  final _lastFound = <int, (int, int)>{};
 
   int get length => codes.length;
 
   bool _isBoundary(int index) =>
       index < 0 || index >= length || !_isWord(codes[index]);
 
+  // Remembers the last search per character too: a later search starting at or
+  // after its start and not past its result finds the same result, so the
+  // searches for one character cost O(n) in total.
   int _indexOf(int code, int from) {
     if (from >= (_failedFrom[code] ?? length + 1)) return -1;
+    if (_lastFound[code] case (final start, final found)
+        when from >= start && from <= found) {
+      return found;
+    }
     final found = text.indexOf(String.fromCharCode(code), from);
-    if (found < 0) _failedFrom[code] = from;
+    if (found < 0) {
+      _failedFrom[code] = from;
+    } else {
+      _lastFound[code] = (from, found);
+    }
     return found;
   }
 
