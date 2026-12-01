@@ -120,12 +120,12 @@ class WorkspaceIndex {
     if (notes.value == null || _scanning != null) _touched.add(path);
   }
 
-  void updated(String path, String source) {
+  void updated(String path, String source, [List<Block>? parsed]) {
     _touch(path);
     _byPath[path] = IndexedNote(
       NoteRef(store, path),
       source,
-      parseNorg(source),
+      parsed ?? parseNorg(source),
     );
     _stamps.remove(path);
     if (notes.value != null) _publish();

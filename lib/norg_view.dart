@@ -31,7 +31,11 @@ import 'l10n/l10n.dart';
 
 export 'todo_menu.dart' show SourceEdit;
 
-typedef SourceTransform = void Function(SourceEdit edit, {String? notice});
+typedef SourceTransform = void Function(
+  SourceEdit edit, {
+  String? notice,
+  bool format,
+});
 
 sealed class _Row {
   const _Row(this.depth);
@@ -98,10 +102,12 @@ class NorgDocumentView extends StatefulWidget {
     this.buildImage,
     this.initialLocation,
     this.initialLine,
+    this.targets,
   });
 
   final List<Block> blocks;
   final String source;
+  final DocumentTargets? targets;
   final Future<void> Function(SourceRange range, String text)? onEdit;
   final ValueChanged<String>? onLink;
   final SourceTransform? onTransform;
@@ -120,11 +126,15 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   final _recognizers = <Object, TapGestureRecognizer>{};
   // Set in initState, not lazily: didUpdateWidget compares it with the new lines.
   late List<String> _lines;
-  late DocumentTargets _targets = DocumentTargets(widget.blocks);
+  late DocumentTargets _targets =
+      widget.targets ?? DocumentTargets(widget.blocks);
+  Heading? _narrowedHeading;
   int? _revealed;
   var _reveals = 0;
-  final _highlighted = <(CodeBlock, Brightness), TextSpan?>{};
-  final _decoded = Expando<Uint8List>();
+  // By content, not by block, and kept across edits: an edit elsewhere does not
+  // highlight or decode the visible code and images again. Bounded, oldest out.
+  final _highlighted = <(String?, String, Brightness), TextSpan?>{};
+  final _decoded = <String, Uint8List>{};
   final _scrollController = ScrollController();
   final _listController = ListController();
   final _selectionFocus = FocusNode(debugLabel: 'document selection');
@@ -151,23 +161,24 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
     if (oldWidget.blocks != widget.blocks) {
       _rows = null;
       final lines = widget.source.split('\n');
+      final unchanged = _unchanged(_lines, lines);
       _revealed = switch (_revealed) {
-        final line? => _movedLine(_lines, lines, line),
+        final line? => _movedLine(_lines, lines, line, unchanged),
         null => null,
       };
       final collapsed = [
-        for (final line in _collapsed) ?_followedLine(_lines, lines, line),
+        for (final line in _collapsed)
+          ?_followedLine(_lines, lines, line, unchanged),
       ];
       _collapsed
         ..clear()
         ..addAll(collapsed);
-      _narrowed = switch (_narrowed) {
-        final line? => _followedLine(_lines, lines, line),
+      _setNarrowed(switch (_narrowed) {
+        final line? => _followedLine(_lines, lines, line, unchanged),
         null => null,
-      };
+      });
       _lines = lines;
-      _targets = DocumentTargets(widget.blocks);
-      _highlighted.clear();
+      _targets = widget.targets ?? DocumentTargets(widget.blocks);
     }
   }
 
@@ -182,10 +193,11 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
     super.dispose();
   }
 
-  Heading? get _narrowedHeading => switch (_narrowed) {
-    final line? => headingAt(widget.blocks, line),
-    null => null,
-  };
+  // The focused heading is looked up when focus or the document changes, not on every build.
+  void _setNarrowed(int? line) {
+    _narrowed = line;
+    _narrowedHeading = line == null ? null : headingAt(widget.blocks, line);
+  }
 
   List<_Row> get _visibleRows => _rows ??= switch (_narrowedHeading) {
     final heading? => _flatten(heading.children, 1, [_HeadingRow(heading, 0)]),
@@ -193,7 +205,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   };
 
   void _narrow(int? line) => setState(() {
-    _narrowed = line;
+    _setNarrowed(line);
     _rows = null;
   });
 
@@ -434,7 +446,10 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       ),
       confirmDismiss: (direction) async {
         if (direction == DismissDirection.startToEnd) {
-          onTransform((source) => cycleTodo(source, widget.blocks, line));
+          onTransform(
+            (source) => cycleTodo(source, widget.blocks, line),
+            format: false,
+          );
         } else {
           onTransform(
             (source) => deleteElement(source, widget.blocks, line) ?? source,
@@ -645,8 +660,10 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
           alignment: PlaceholderAlignment.baseline,
           baseline: TextBaseline.alphabetic,
           child: GestureDetector(
-            onTap: () =>
-                onTransform((source) => cycleTodo(source, widget.blocks, line)),
+            onTap: () => onTransform(
+              (source) => cycleTodo(source, widget.blocks, line),
+              format: false,
+            ),
             onLongPressStart: (details) async {
               final edit = await pickTaskEdit(
                 context,
@@ -656,7 +673,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
                 status: status,
                 due: taskDate(task.details, '<', today: DateTime.now()),
               );
-              if (edit != null) onTransform(edit);
+              if (edit != null) onTransform(edit, format: false);
             },
             child: SelectionGroup(
               copied: (_) =>
@@ -753,10 +770,13 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
 
   Widget _code(CodeBlock code) {
     final language = code.language;
-    final highlighted = _highlighted.putIfAbsent((
-      code,
-      Theme.of(context).brightness,
-    ), () => _highlight(code));
+    final key = (code.language, code.code, Theme.of(context).brightness);
+    final highlighted = _highlighted.containsKey(key)
+        ? _highlighted[key]
+        : _highlighted[key] = _highlight(code);
+    if (_highlighted.length > _cachedBlocks) {
+      _highlighted.remove(_highlighted.keys.first);
+    }
     const tag = '@neorg.tags.ranged_verbatim';
     return Container(
       color: _style.theme['$tag.code_block'].background,
@@ -791,7 +811,8 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   Widget _embeddedImage(ImageBlock image) {
     final Uint8List bytes;
     try {
-      bytes = _decoded[image] ??= base64Decode(image.data);
+      bytes = _decoded[image.data] ??= base64Decode(image.data);
+      if (_decoded.length > _cachedBlocks) _decoded.remove(_decoded.keys.first);
     } on FormatException {
       return _rawBlock(image);
     }
@@ -977,7 +998,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       _collapsed.clear();
       if (narrowed != null &&
           (line < narrowed.line || line >= subtreeEnd(narrowed))) {
-        _narrowed = null;
+        _setNarrowed(null);
       }
       _rows = null;
     });
@@ -1005,6 +1026,8 @@ class _PrefixLongPress extends LongPressGestureRecognizer {
       event.localPosition.dx <= zoneEnd && super.isPointerAllowed(event);
 }
 
+const _cachedBlocks = 64;
+
 // Lines equal at the start and at the end of both versions; between them is what changed.
 (int, int) _unchanged(List<String> before, List<String> after) {
   final shortest = min(before.length, after.length);
@@ -1020,8 +1043,13 @@ class _PrefixLongPress extends LongPressGestureRecognizer {
   return (prefix, suffix);
 }
 
-int? _movedLine(List<String> before, List<String> after, int line) {
-  final (prefix, suffix) = _unchanged(before, after);
+int? _movedLine(
+  List<String> before,
+  List<String> after,
+  int line,
+  (int, int) unchanged,
+) {
+  final (prefix, suffix) = unchanged;
   if (line < prefix) return line;
   return line >= before.length - suffix
       ? line + after.length - before.length
@@ -1030,9 +1058,16 @@ int? _movedLine(List<String> before, List<String> after, int line) {
 
 // Like _movedLine, but a line inside the changed part (e.g. a heading that was
 // moved) is found again by its text when that text appears there exactly once.
-int? _followedLine(List<String> before, List<String> after, int line) {
-  if (_movedLine(before, after, line) case final moved?) return moved;
-  final (prefix, suffix) = _unchanged(before, after);
+int? _followedLine(
+  List<String> before,
+  List<String> after,
+  int line,
+  (int, int) unchanged,
+) {
+  if (_movedLine(before, after, line, unchanged) case final moved?) {
+    return moved;
+  }
+  final (prefix, suffix) = unchanged;
   final matches = [
     for (var index = prefix; index < after.length - suffix; index++)
       if (after[index] == before[line]) index,

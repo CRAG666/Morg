@@ -28,12 +28,21 @@ class _EditorScreenState extends State<EditorScreen> {
   late final _controller = TextEditingController(text: widget.source);
   late String _saved = widget.source;
   var _saving = false;
+  // Only the title and save button follow it, so a keystroke does not rebuild the screen.
+  final _dirty = ValueNotifier(false);
 
-  bool get _dirty => _controller.text != _saved;
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_updateDirty);
+  }
+
+  void _updateDirty() => _dirty.value = _controller.text != _saved;
 
   @override
   void dispose() {
     _controller.dispose();
+    _dirty.dispose();
     super.dispose();
   }
 
@@ -42,7 +51,10 @@ class _EditorScreenState extends State<EditorScreen> {
     final source = _controller.text;
     try {
       await widget.onSave(source);
-      if (mounted) setState(() => _saved = source);
+      if (mounted) {
+        setState(() => _saved = source);
+        _updateDirty();
+      }
     } on FileSystemException catch (error) {
       if (mounted) context.notify((l10n) => l10n.saveFailed('$error'));
     } on FormatException catch (error) {
@@ -64,45 +76,46 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _controller,
-    builder: (context, _) => PopScope(
-      canPop: !_dirty,
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _dirty,
+    builder: (context, dirty, body) => PopScope(
+      canPop: !dirty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmDiscard();
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_dirty ? '${widget.title} •' : widget.title),
+          title: Text(dirty ? '${widget.title} •' : widget.title),
           actions: [
             IconButton(
               tooltip: context.l10n.save,
-              onPressed: _dirty && !_saving ? _save : null,
+              onPressed: dirty && !_saving ? _save : null,
               icon: const Icon(Icons.save),
             ),
           ],
         ),
-        body: Column(
-          children: [
-            if (widget.completions case final completions?)
-              CompletionBar(controller: _controller, completions: completions),
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                expands: true,
-                maxLines: null,
-                keyboardType: TextInputType.multiline,
-                inputFormatters: const [ListContinuation()],
-                style: Theme.of(context).textTheme.bodyMedium,
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.all(12),
-                ),
-              ),
-            ),
-          ],
-        ),
+        body: body,
       ),
+    ),
+    child: Column(
+      children: [
+        if (widget.completions case final completions?)
+          CompletionBar(controller: _controller, completions: completions),
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            expands: true,
+            maxLines: null,
+            keyboardType: TextInputType.multiline,
+            inputFormatters: const [ListContinuation()],
+            style: Theme.of(context).textTheme.bodyMedium,
+            decoration: const InputDecoration(
+              border: InputBorder.none,
+              contentPadding: EdgeInsets.all(12),
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }

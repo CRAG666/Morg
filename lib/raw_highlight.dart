@@ -14,6 +14,7 @@ final _detached = RegExp(
 );
 final _tag = RegExp(r'^(\s*)([@|=#+.][\w.\-]+)(.*)$', dotAll: true);
 final _delimiterLine = RegExp(r'^\s*(-{2,}|={2,}|_{2,})\s*$');
+final _extensionParens = RegExp(r'^\(|\)$');
 
 const todoGroups = {
   TodoStatus.undone: 'undone',
@@ -94,7 +95,7 @@ class RawHighlighter {
       final extension = match[4];
       final status = extension == null
           ? null
-          : todoStatusOf(extension.trim().replaceAll(RegExp(r'^\(|\)$'), ''));
+          : todoStatusOf(extension.trim().replaceAll(_extensionParens, ''));
       return [
         TextSpan(text: match[1]),
         TextSpan(text: marker, style: _hl(prefix)),

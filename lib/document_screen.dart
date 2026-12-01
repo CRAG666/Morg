@@ -150,26 +150,34 @@ class _DocumentScreenState extends State<DocumentScreen> {
     }
   }
 
-  void _show(String source) {
+  void _show(String source, [List<Block>? parsed]) {
     if (!mounted) return;
+    final blocks = parsed ?? parseNorg(source);
     setState(() {
       _source = source;
-      _blocks = parseNorg(source);
-      _targets = DocumentTargets(_blocks);
+      _blocks = blocks;
+      _targets = DocumentTargets(blocks);
       _error = null;
     });
   }
 
-  Future<void> _write(String edited, {bool record = true}) async {
+  // A status or date change (format: false) cannot move indentation, so it
+  // skips the formatter's parse and pass over the note.
+  Future<void> _write(
+    String edited, {
+    bool record = true,
+    bool format = true,
+  }) async {
     final note = widget.note;
     final previous = _source;
-    final source = record && previous != null && _config.formatOnEdit
+    final source = record && format && previous != null && _config.formatOnEdit
         ? reindentChanges(previous, edited, dedentExcess: _config.dedentExcess)
         : edited;
     final written = touchUpdated(source, DateTime.now());
     if (record && previous != null) _history.record(previous);
-    _show(written);
-    WorkspaceIndex.peek(note.store)?.updated(note.path, written);
+    final blocks = parseNorg(written);
+    _show(written, blocks);
+    WorkspaceIndex.peek(note.store)?.updated(note.path, written, blocks);
     await _io.withResource(() => note.store.write(note.path, written));
     _onDisk = written;
   }
@@ -210,10 +218,14 @@ class _DocumentScreenState extends State<DocumentScreen> {
     return _guarded(() => _write(lines.join('\n')));
   }
 
-  Future<void> _transform(SourceEdit edit, {String? notice}) async {
+  Future<void> _transform(
+    SourceEdit edit, {
+    String? notice,
+    bool format = true,
+  }) async {
     final edited = edit(_source!);
     if (edited == _source) return;
-    final saved = _guarded(() => _write(edited));
+    final saved = _guarded(() => _write(edited, format: format));
     final announced = _source;
     if (!await saved || notice == null || !mounted) return;
     ScaffoldMessenger.of(context)
@@ -504,21 +516,26 @@ class _DocumentScreenState extends State<DocumentScreen> {
       endDrawerEnableOpenDragGesture: false,
       endDrawer: Drawer(
         child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                l10n.outline,
-                style: Theme.of(context).textTheme.titleMedium,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                child: Text(
+                  l10n.outline,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              const SizedBox(height: 12),
-              Builder(
-                builder: (context) => HeadingOutline(
-                  blocks: _blocks,
-                  onSelect: (line) {
-                    Navigator.pop(context);
-                    _view.currentState?.jumpToLine(line);
-                  },
+              Expanded(
+                child: Builder(
+                  builder: (context) => HeadingOutline(
+                    blocks: _blocks,
+                    scrollable: true,
+                    onSelect: (line) {
+                      Navigator.pop(context);
+                      _view.currentState?.jumpToLine(line);
+                    },
+                  ),
                 ),
               ),
             ],
@@ -539,6 +556,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
           buildImage: _image,
           initialLocation: widget.initialLocation,
           initialLine: widget.initialLine,
+          targets: _targets,
         ),
       },
     );

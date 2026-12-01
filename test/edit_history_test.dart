@@ -26,4 +26,28 @@ void main() {
       ['v3', 'v2', null],
     );
   });
+
+  test('a huge note keeps fewer versions, the newest ones', () {
+    final history = EditHistory(maxCharacters: 25);
+    for (final version in ['a' * 10, 'b' * 10, 'c' * 10]) {
+      history.record(version);
+    }
+    expect(history.undo('d' * 10), 'c' * 10);
+    expect(history.undo('c' * 10), 'b' * 10);
+    expect(history.undo('b' * 10), isNull);
+  });
+
+  test('undo and redo keep the size accounting right', () {
+    final history = EditHistory(maxCharacters: 30);
+    history
+      ..record('a' * 10)
+      ..record('b' * 10);
+    history.undo('c' * 10);
+    history.redo('b' * 10);
+    history.record('c' * 10);
+    expect(
+      [history.undo('d' * 10), history.undo('c' * 10), history.undo('b' * 10)],
+      ['c' * 10, 'b' * 10, 'a' * 10],
+    );
+  });
 }

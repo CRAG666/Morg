@@ -60,14 +60,19 @@ class CompletionBar extends StatelessWidget {
     listenable: controller,
     builder: (context, _) {
       final value = controller.value;
+      final text = value.text;
       final cursor = value.selection.baseOffset;
       // The keyboard can report a cursor beyond the text right after switching fields.
-      final match =
-          cursor < 0 ||
-              cursor > value.text.length ||
-              !value.selection.isCollapsed
-          ? null
-          : _openLink.firstMatch(value.text.substring(0, cursor));
+      final valid =
+          cursor >= 0 && cursor <= text.length && value.selection.isCollapsed;
+      // An open link never spans lines, so only the cursor's line is searched:
+      // O(line) per keystroke instead of O(text before the cursor).
+      final lineStart = valid && cursor > 0
+          ? text.lastIndexOf('\n', cursor - 1) + 1
+          : 0;
+      final match = valid
+          ? _openLink.firstMatch(text.substring(lineStart, cursor))
+          : null;
       final options = match == null
           ? const <String>[]
           : completions(match[1]!).take(12).toList();
@@ -83,7 +88,8 @@ class CompletionBar extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 6),
                 child: ActionChip(
                   label: Text(option),
-                  onPressed: () => _insert(match!.start + 1, cursor, option),
+                  onPressed: () =>
+                      _insert(lineStart + match!.start + 1, cursor, option),
                 ),
               ),
           ],
