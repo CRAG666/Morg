@@ -156,6 +156,7 @@ String reindentChanges(
   String before,
   String after, {
   bool dedentExcess = true,
+  List<Block>? beforeBlocks,
 }) {
   final old = before.split('\n');
   final lines = after.split('\n');
@@ -186,7 +187,9 @@ String reindentChanges(
     final before? => _headingColumn(old[before]) != _headingColumn(lines[line]),
     null => true,
   };
-  final blocks = parseNorg(after);
+  final blocks = beforeBlocks == null
+      ? parseNorg(after)
+      : reparseNorg(beforeBlocks, before, after);
   for (final block in walkBlocks(blocks)) {
     final (from, to, anchor) = block is Heading
         ? (block.line, subtreeEnd(block), block.line)

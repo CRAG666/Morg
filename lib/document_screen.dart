@@ -171,11 +171,19 @@ class _DocumentScreenState extends State<DocumentScreen> {
     final note = widget.note;
     final previous = _source;
     final source = record && format && previous != null && _config.formatOnEdit
-        ? reindentChanges(previous, edited, dedentExcess: _config.dedentExcess)
+        ? reindentChanges(
+            previous,
+            edited,
+            dedentExcess: _config.dedentExcess,
+            beforeBlocks: _blocks,
+          )
         : edited;
     final written = touchUpdated(source, DateTime.now());
     if (record && previous != null) _history.record(previous);
-    final blocks = parseNorg(written);
+    // Only the blocks the edit touched are parsed again.
+    final blocks = previous == null
+        ? parseNorg(written)
+        : reparseNorg(_blocks, previous, written);
     _show(written, blocks);
     WorkspaceIndex.peek(note.store)?.updated(note.path, written, blocks);
     await _io.withResource(() => note.store.write(note.path, written));

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'dart:typed_data';
 
 import 'ast.dart';
@@ -45,13 +47,186 @@ final _cellSeparator = RegExp(r'(?<!\\)\|');
 final _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
 // Lines are counted like source.split('\n'), as every edit does; a lone \r or \f does not end a line.
-List<Block> parseNorg(String source) {
+// The text parsed last is the "before" of the next edit, so its lines are
+// kept instead of being split again (the lists are never modified).
+String? _splitSource;
+List<String> _splitLines = const [];
+
+List<String> _sourceLines(String source) {
+  if (identical(source, _splitSource)) return _splitLines;
   final lines = [
     for (final line in source.split('\n'))
       line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
   ];
   if (lines.last.isEmpty) lines.removeLast();
-  return _BlockParser(lines).parse();
+  _splitSource = source;
+  return _splitLines = lines;
+}
+
+List<Block> parseNorg(String source) =>
+    _BlockParser(_sourceLines(source)).parse();
+
+// The blocks of [after], reusing the blocks [previous] parsed from [before]:
+// only the root blocks from the change up to the first point where the parse
+// is back in step are parsed again, and the blocks after it are reused,
+// shifted by the change in line count. Gives exactly what parseNorg(after)
+// gives, in O(changed blocks) parsing plus O(log R · depth) to find them,
+// O(blocks after the change) to shift them when lines were added or removed,
+// and the O(n) line split of the two texts.
+List<Block> reparseNorg(List<Block> previous, String before, String after) {
+  final old = _sourceLines(before);
+  final lines = _sourceLines(after);
+  final shortest = min(old.length, lines.length);
+  var prefix = 0;
+  while (prefix < shortest && old[prefix] == lines[prefix]) {
+    prefix++;
+  }
+  if (prefix == old.length && prefix == lines.length) return previous;
+  var suffix = 0;
+  while (suffix < shortest - prefix &&
+      old[old.length - 1 - suffix] == lines[lines.length - 1 - suffix]) {
+    suffix++;
+  }
+  final delta = lines.length - old.length;
+  final oldEnd = old.length - suffix;
+  // Root k spans up to ends(k), its unit starts where root k - 1 ends. A root
+  // block's parse looks one line past its end, so the first root to parse
+  // again is the first that reaches the first changed line.
+  int ends(int k) => _extentEnd(previous[k]);
+  int unitStart(int k) => k == 0 ? 0 : ends(k - 1);
+  var first = _firstWhere(previous.length, (k) => ends(k) >= prefix);
+  // Parsing restarts with no heading open; that is the full parse's state
+  // only if the first new block closes the headings left open by the root
+  // before it (a heading at that level or above), so step back until it does.
+  while (first > 0) {
+    final before = previous[first - 1];
+    if (before is! Heading) break;
+    final level = _firstBlockLevel(lines, unitStart(first));
+    if (level != null && level <= before.level) break;
+    first--;
+  }
+  var next = _firstWhere(
+    previous.length,
+    (k) => k > first && unitStart(k) >= oldEnd,
+  );
+  final (window, stopped) = _BlockParser(lines).parseFrom(
+    unitStart(first),
+    stopAt: (pos, open, tagsPending) {
+      while (next < previous.length && unitStart(next) + delta < pos) {
+        next++;
+      }
+      if (next >= previous.length || unitStart(next) + delta != pos) {
+        return false;
+      }
+      final reused = previous[next];
+      return !tagsPending &&
+          (open.isEmpty ||
+              (reused is Heading && reused.level <= open.first.level));
+    },
+  );
+  return [
+    ...previous.take(first),
+    ...window,
+    if (stopped)
+      for (final block in previous.skip(next))
+        delta == 0 ? block : _shifted(block, delta),
+  ];
+}
+
+int _firstWhere(int count, bool Function(int index) test) {
+  var low = 0;
+  var high = count;
+  while (low < high) {
+    final middle = (low + high) >> 1;
+    test(middle) ? high = middle : low = middle + 1;
+  }
+  return low;
+}
+
+// A root block's last line + 1: its subtree ends with its last child's.
+int _extentEnd(Block block) => switch (block) {
+  Heading(:final children) when children.isNotEmpty => max(
+    block.range.end,
+    _extentEnd(children.last),
+  ),
+  _ => block.range.end,
+};
+
+// The level of the first block starting at [start] if it is a heading,
+// checked in the order the block loop checks lines.
+int? _firstBlockLevel(List<String> lines, int start) {
+  for (var index = start; index < lines.length; index++) {
+    final line = lines[index].trim();
+    if (line.isEmpty) continue;
+    if (!_mayStartBlock(line) ||
+        _delimiterLine.hasMatch(line) ||
+        _rangedTagLine.hasMatch(line)) {
+      return null;
+    }
+    if (_carryoverLine.firstMatch(line) case final match?) {
+      if (match[1] == '.') return null;
+      continue;
+    }
+    return switch (_headingLine.firstMatch(line)) {
+      final match? => match[1]!.length.clamp(1, 6),
+      null => null,
+    };
+  }
+  return null;
+}
+
+SourceRange _shift(SourceRange range, int delta) =>
+    SourceRange(range.start + delta, range.end + delta);
+
+Block _shifted(Block block, int delta) {
+  List<Block> all(List<Block> blocks) => [
+    for (final child in blocks) _shifted(child, delta),
+  ];
+  final copy = switch (block) {
+    Heading() => Heading(
+      block.level,
+      block.title,
+      block.task,
+      line: block.line + delta,
+    )..children.addAll(all(block.children)),
+    ListBlock(:final items) => ListBlock([
+      for (final item in items)
+        ListItem(
+          item.kind,
+          item.level,
+          item.task,
+          item.content,
+          line: item.line + delta,
+          range: _shift(item.range, delta),
+        ),
+    ]),
+    Definition() => Definition(
+      block.term,
+      all(block.content),
+      ranged: block.ranged,
+      task: block.task,
+    ),
+    Footnote() => Footnote(
+      block.title,
+      all(block.content),
+      ranged: block.ranged,
+      task: block.task,
+    ),
+    RangedBlock() => RangedBlock(block.name, block.params, all(block.children)),
+    DocumentMeta(:final fields) => DocumentMeta(fields),
+    Paragraph(:final content) => Paragraph(content),
+    QuoteBlock(:final lines) => QuoteBlock(lines),
+    CodeBlock() => CodeBlock(block.language, block.code),
+    TableBlock(:final rows) => TableBlock(rows),
+    VerbatimTag() => VerbatimTag(),
+    MathBlock(:final tex) => MathBlock(tex),
+    ImageBlock() => ImageBlock(block.format, block.data),
+    InfirmTag() => InfirmTag(block.name, block.params),
+    DelimiterLine() => DelimiterLine(block.kind, block.length),
+  };
+  return copy
+    ..range = _shift(block.range, delta)
+    ..tags = block.tags;
 }
 
 class _BlockParser {
@@ -59,12 +234,21 @@ class _BlockParser {
 
   final List<String> lines;
   final int offset;
-  late final _trimmed = [for (final line in lines) line.trim()];
+  // Trimmed when first read: reparsing a window trims only the lines it reads.
+  late final _trimmed = List<String?>.filled(lines.length, null);
   var pos = 0;
 
-  String get current => _trimmed[pos];
+  String get current => _trimmed[pos] ??= lines[pos].trim();
 
-  List<Block> parse() {
+  List<Block> parse() => parseFrom(0).$1;
+
+  // Parses from line [start]; [stopAt] is asked before each line that starts
+  // a block and ends the parse early, returning whether it stopped.
+  (List<Block>, bool) parseFrom(
+    int start, {
+    bool Function(int pos, List<Heading> open, bool tagsPending)? stopAt,
+  }) {
+    pos = start;
     final root = <Block>[];
     final openHeadings = <Heading>[];
     var blockStart = offset;
@@ -78,6 +262,9 @@ class _BlockParser {
     }
 
     while (pos < lines.length) {
+      if (stopAt != null && stopAt(pos, openHeadings, pendingTags.isNotEmpty)) {
+        return (root, true);
+      }
       blockStart = offset + pos;
       final line = current;
       if (line.isEmpty) {
@@ -147,7 +334,7 @@ class _BlockParser {
       }
       add(Paragraph(parseInline(_paragraphText())));
     }
-    return root;
+    return (root, false);
   }
 
   Block? _rangedTag(String prefix, String name, String params) {
