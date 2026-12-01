@@ -9,7 +9,9 @@ import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:saf_util/saf_util.dart';
 
+import 'about_screen.dart';
 import 'document_screen.dart';
+import 'error_log.dart';
 import 'notes.dart';
 import 'dialogs.dart';
 import 'settings.dart';
@@ -23,6 +25,7 @@ import 'l10n/l10n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  errorLog.catchErrors();
   // Release builds draw a failed widget as a grey box as tall as its constraints
   // allow, which in a note hides every element below it; a line of text keeps
   // the rest of the note usable and says what went wrong.
@@ -36,6 +39,7 @@ Future<void> main() async {
     );
   }
   final store = await SettingsStore.open(rootBundle);
+  if (store.directory case final directory?) errorLog.open(directory);
   final controller = SettingsController(store, await store.load());
   runApp(MorgSettingsScope(controller: controller, child: const MorgApp()));
 }
@@ -414,6 +418,11 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('Morg'),
         actions: [
+          IconButton(
+            tooltip: context.l10n.aboutMorg,
+            onPressed: () => _push(const AboutScreen()),
+            icon: const Icon(Icons.info_outline),
+          ),
           IconButton(
             tooltip: context.l10n.settings,
             onPressed: () => _push(const SettingsScreen()),

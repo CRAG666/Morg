@@ -7,6 +7,7 @@ import 'package:pool/pool.dart';
 import 'package:saf_stream/saf_stream.dart';
 import 'package:saf_util/saf_util.dart';
 
+import '../error_log.dart';
 import 'store.dart';
 
 const _norgMime = 'application/octet-stream';
@@ -274,9 +275,11 @@ Future<T> _saf<T>(String path, Future<T> Function() action) async {
     return await action();
   } on FileSystemException {
     rethrow;
-  } on PlatformException catch (error) {
+  } on PlatformException catch (error, stack) {
+    errorLog.record(error, stack, context: 'storage: $path');
     throw FileSystemException(error.message ?? error.code, path);
-  } on Exception catch (error) {
+  } on Exception catch (error, stack) {
+    errorLog.record(error, stack, context: 'storage: $path');
     throw FileSystemException('$error', path);
   }
 }

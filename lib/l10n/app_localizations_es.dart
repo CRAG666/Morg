@@ -564,4 +564,33 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get workspaceNameSlash =>
       'Un nombre de workspace no puede contener «/»';
+
+  @override
+  String get reportProblemSubtitle =>
+      'Abre un reporte con la versión ya escrita; adjunta el registro de errores si lo hay';
+
+  @override
+  String get errorLog => 'Registro de errores';
+
+  @override
+  String get errorLogSubtitle =>
+      'Los errores se guardan aquí para que puedas enviarlos al desarrollador';
+
+  @override
+  String get noErrors => 'No hay errores registrados';
+
+  @override
+  String get licenses => 'Licencias';
+
+  @override
+  String get share => 'Compartir';
+
+  @override
+  String get copy => 'Copiar';
+
+  @override
+  String get logCopied => 'Registro de errores copiado';
+
+  @override
+  String get clearLogQuestion => '¿Borrar el registro de errores?';
 }

@@ -1069,6 +1069,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A workspace name cannot contain “/”'**
   String get workspaceNameSlash;
+
+  /// No description provided for @reportProblemSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens an issue with the version filled in; attach the error log if there is one'**
+  String get reportProblemSubtitle;
+
+  /// No description provided for @errorLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Error log'**
+  String get errorLog;
+
+  /// No description provided for @errorLogSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors are saved here so you can send them to the developer'**
+  String get errorLogSubtitle;
+
+  /// No description provided for @noErrors.
+  ///
+  /// In en, this message translates to:
+  /// **'No errors recorded'**
+  String get noErrors;
+
+  /// No description provided for @licenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Licenses'**
+  String get licenses;
+
+  /// No description provided for @share.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get share;
+
+  /// No description provided for @copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copy;
+
+  /// No description provided for @logCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Error log copied'**
+  String get logCopied;
+
+  /// No description provided for @clearLogQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear the error log?'**
+  String get clearLogQuestion;
 }
 
 class _AppLocalizationsDelegate

@@ -161,5 +161,14 @@
   "existingFolder": "Carpeta existente",
   "createFailed": "No se pudo crear: {error}",
   "workspaceExists": "Ya existe un workspace llamado {name}",
-  "workspaceNameSlash": "Un nombre de workspace no puede contener «/»"
+  "workspaceNameSlash": "Un nombre de workspace no puede contener «/»",
+  "reportProblemSubtitle": "Abre un reporte con la versión ya escrita; adjunta el registro de errores si lo hay",
+  "errorLog": "Registro de errores",
+  "errorLogSubtitle": "Los errores se guardan aquí para que puedas enviarlos al desarrollador",
+  "noErrors": "No hay errores registrados",
+  "licenses": "Licencias",
+  "share": "Compartir",
+  "copy": "Copiar",
+  "logCopied": "Registro de errores copiado",
+  "clearLogQuestion": "¿Borrar el registro de errores?"
 }

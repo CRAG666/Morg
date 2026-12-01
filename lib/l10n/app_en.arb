@@ -373,5 +373,14 @@
       }
     }
   },
-  "workspaceNameSlash": "A workspace name cannot contain “/”"
+  "workspaceNameSlash": "A workspace name cannot contain “/”",
+  "reportProblemSubtitle": "Opens an issue with the version filled in; attach the error log if there is one",
+  "errorLog": "Error log",
+  "errorLogSubtitle": "Errors are saved here so you can send them to the developer",
+  "noErrors": "No errors recorded",
+  "licenses": "Licenses",
+  "share": "Share",
+  "copy": "Copy",
+  "logCopied": "Error log copied",
+  "clearLogQuestion": "Clear the error log?"
 }
