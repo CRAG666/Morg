@@ -356,20 +356,21 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       ),
       _ => (null, null),
     };
-    if (_revealed != null || prefix == null || onLongPress == null) {
-      return content;
-    }
+    if (prefix == null || onLongPress == null) return content;
     final zoneEnd = (indent + prefix.length + 1) * _style.charWidth;
+    // The detector stays while another element is edited, only without its
+    // gesture: rebuilt in another shape, the row would drop a tap in progress.
     return RawGestureDetector(
       behavior: HitTestBehavior.translucent,
       gestures: {
-        _PrefixLongPress:
-            GestureRecognizerFactoryWithHandlers<_PrefixLongPress>(
-              () => _PrefixLongPress(zoneEnd),
-              (recognizer) => recognizer
-                ..zoneEnd = zoneEnd
-                ..onLongPressStart = (_) => onLongPress(),
-            ),
+        if (_revealed == null)
+          _PrefixLongPress:
+              GestureRecognizerFactoryWithHandlers<_PrefixLongPress>(
+                () => _PrefixLongPress(zoneEnd),
+                (recognizer) => recognizer
+                  ..zoneEnd = zoneEnd
+                  ..onLongPressStart = (_) => onLongPress(),
+              ),
       },
       child: content,
     );
@@ -403,8 +404,8 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
-                      // The rows stop being selectable while one is edited,
-                      // which must not happen under a live selection.
+                      // The rows leave the selection while one is edited,
+                      // so it is cleared first: they would keep its highlight.
                       _selectionArea.currentState?.selectableRegion
                         ?..hideToolbar()
                         ..clearSelection();
@@ -433,9 +434,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       _BlockRow() => (0, null),
     };
     final onTransform = widget.onTransform;
-    if (status == null || onTransform == null || _revealed != null) {
-      return child;
-    }
+    if (status == null || onTransform == null) return child;
     Widget background(Color color, IconData icon, Alignment alignment) =>
         Container(
           color: color,
@@ -445,6 +444,10 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
         );
     return Dismissible(
       key: ValueKey(('swipe', line)),
+      // Kept, though not swipeable, while another element is edited: see _row.
+      direction: _revealed == null
+          ? DismissDirection.horizontal
+          : DismissDirection.none,
       dismissThresholds: const {
         DismissDirection.startToEnd: 0.3,
         DismissDirection.endToStart: 0.3,

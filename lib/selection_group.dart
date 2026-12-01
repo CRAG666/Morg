@@ -1,5 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/rendering.dart'
+    show Selectable, SelectedContent, SelectionRegistrar;
+
+// Where a group that is not selectable registers. Its container is never
+// built disabled: Flutter updates a disabled one in place, tells the selection
+// before unregistering it and then calls its missing delegate, which breaks
+// every frame after it whenever that group held the selection.
+class _Unregistered implements SelectionRegistrar {
+  const _Unregistered();
+
+  @override
+  void add(Selectable selectable) {}
+
+  @override
+  void remove(Selectable selectable) {}
+}
 
 class _MappedSelectionDelegate extends StaticSelectionContainerDelegate {
   _MappedSelectionDelegate(this.copied);
@@ -41,12 +56,12 @@ class _SelectionGroupState extends State<SelectionGroup> {
   @override
   Widget build(BuildContext context) {
     _delegate.copied = widget.copied;
-    return widget.enabled
-        ? SelectionContainer(
-            registrar: SelectionContainer.maybeOf(context),
-            delegate: _delegate,
-            child: widget.child,
-          )
-        : SelectionContainer.disabled(child: widget.child);
+    return SelectionContainer(
+      registrar: widget.enabled
+          ? SelectionContainer.maybeOf(context)
+          : const _Unregistered(),
+      delegate: _delegate,
+      child: widget.child,
+    );
   }
 }

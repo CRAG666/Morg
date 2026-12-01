@@ -235,7 +235,10 @@ class _SourceEditorState extends State<SourceEditor> {
           maxLines: null,
           style: widget.style,
           inputFormatters: const [ListContinuation()],
-          onTapOutside: (_) => _focus.unfocus(),
+          // Left when the finger lifts, not when it lands: closing on touch
+          // down rebuilds the note under a finger that is still tapping it.
+          onTapOutside: (_) {},
+          onTapUpOutside: (_) => _focus.unfocus(),
           decoration: const InputDecoration.collapsed(hintText: ''),
         ),
       ],

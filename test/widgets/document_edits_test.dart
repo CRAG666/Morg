@@ -213,4 +213,69 @@ void main() {
     ]);
     expect(await store.read('n.norg'), contains('Second paragraph, edited.'));
   });
+
+  testWidgets('a held tap opens a task while another one is edited', (
+    tester,
+  ) async {
+    final store = _CloudStore('cloud', {
+      'n.norg':
+          '* Week\n  - ( ) First task\n  - ( ) Second task\n'
+          '  - ( ) Third task\n',
+    });
+    await pumpApp(tester, DocumentScreen(note: NoteRef(store, 'n.norg')));
+    await tester.tap(_text('Second task').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '  - ( ) Second task, edited',
+        selection: TextSelection.collapsed(offset: 27),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    // A finger rests on the screen for several frames before it lifts.
+    final finger = await tester.startGesture(
+      tester.getCenter(_text('Third task').first),
+    );
+    await _frames(tester, 2);
+    await finger.up();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    final editors = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(editors.map((editor) => editor.controller.text), [
+      '  - ( ) Third task',
+    ]);
+    expect(await store.read('n.norg'), contains('Second task, edited'));
+  });
+
+  testWidgets('a held tap opens a task below an edit that adds a line', (
+    tester,
+  ) async {
+    final store = _CloudStore('cloud', {
+      'n.norg':
+          '* Week\n  - ( ) First task\n  - ( ) Second task\n'
+          '  - ( ) Third task\n',
+    });
+    await pumpApp(tester, DocumentScreen(note: NoteRef(store, 'n.norg')));
+    await tester.tap(_text('First task').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '  - ( ) First task\n  - ( ) Added task',
+        selection: TextSelection.collapsed(offset: 37),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    final finger = await tester.startGesture(
+      tester.getCenter(_text('Third task').first),
+    );
+    await _frames(tester, 2);
+    await finger.up();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    final editors = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(editors.map((editor) => editor.controller.text), [
+      '  - ( ) Third task',
+    ]);
+    expect(await store.read('n.norg'), contains('Added task'));
+  });
 }
