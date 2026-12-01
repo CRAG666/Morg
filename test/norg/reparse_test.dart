@@ -156,7 +156,7 @@ void main() {
     ];
     for (final root in [
       '/home/think-crag/Documents/Org',
-      '/home/think-crag/Git/Morg/assets/docs',
+      'assets/docs',
     ]) {
       final folder = Directory(root);
       if (!folder.existsSync()) continue;
@@ -184,6 +184,7 @@ void main() {
         blocks = incremental;
       }
     }
-    expect(checked, greaterThan(16000));
+    // 400 random documents x 40 edits, plus the real notes when present.
+    expect(checked, greaterThanOrEqualTo(400 * 40));
   });
 }
