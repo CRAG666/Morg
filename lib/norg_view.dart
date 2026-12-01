@@ -162,8 +162,11 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
       _rows = null;
       final lines = widget.source.split('\n');
       final unchanged = _unchanged(_lines, lines);
+      // Saving also rewrites "updated:" at the top, so an element tapped while
+      // another was being edited sits inside the changed lines: it is found
+      // again by its text, or its editor would close as soon as it opened.
       _revealed = switch (_revealed) {
-        final line? => _movedLine(_lines, lines, line, unchanged),
+        final line? => _followedLine(_lines, lines, line, unchanged),
         null => null,
       };
       final collapsed = [

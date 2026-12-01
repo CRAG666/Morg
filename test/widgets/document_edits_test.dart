@@ -188,4 +188,29 @@ void main() {
     await _frames(tester);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('tapping another element while editing opens it', (tester) async {
+    final store = _CloudStore('cloud', {
+      'n.norg':
+          '@document.meta\nupdated: 2026-01-01T00:00:00+0000\n@end\n'
+          '* First\n  First paragraph.\n* Second\n  Second paragraph.\n',
+    });
+    await pumpApp(tester, DocumentScreen(note: NoteRef(store, 'n.norg')));
+    await tester.tap(_text('Second paragraph').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '  Second paragraph, edited.',
+        selection: TextSelection.collapsed(offset: 27),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(_text('First paragraph').first);
+    await settle(tester);
+    final editors = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(editors.map((editor) => editor.controller.text), [
+      '  First paragraph.',
+    ]);
+    expect(await store.read('n.norg'), contains('Second paragraph, edited.'));
+  });
 }
