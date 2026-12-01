@@ -55,7 +55,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: CompletionBar(
+          child: CompletionBar.forText(
             controller: controller,
             completions: (query) => [':notes:'],
           ),
