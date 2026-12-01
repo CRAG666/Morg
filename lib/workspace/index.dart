@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -14,9 +15,11 @@ import '../norg/parser.dart';
 import '../norg/structure.dart';
 import '../norg/targets.dart';
 import 'store.dart';
+import 'task_index.dart';
+import 'trigrams.dart';
 
 class IndexedNote {
-  IndexedNote(this.ref, this.source, this.blocks);
+  IndexedNote(this.ref, this.source, this.blocks, [this._signature]);
 
   final NoteRef ref;
   final String source;
@@ -25,6 +28,15 @@ class IndexedNote {
   late final List<String> lines = source.split('\n');
 
   late final String lowerSource = source.toLowerCase();
+
+  // Computed with the parse in the indexing isolate when the note is scanned.
+  final Uint32List? _signature;
+
+  late final Uint32List signature = _signature ?? trigramSignature(lowerSource);
+
+  late final Uint32List taskSignature = trigramSignature(
+    tasks.map((task) => task.title.toLowerCase()).join('\n'),
+  );
 
   late final List<TaskEntry> tasks = tasksOf(blocks).toList();
 
@@ -58,6 +70,7 @@ const _cacheVersion = 1;
 
 typedef _Stamp = (int? modified, int? size);
 typedef _Cached = (String path, int? modified, int? size, String source);
+typedef _Parsed = (List<Block> blocks, Uint32List signature);
 
 bool _ignored(NoteEntry entry) =>
     entry.name.startsWith('.') || entry.name.contains('.sync-conflict-');
@@ -103,6 +116,12 @@ class WorkspaceIndex {
   final notes = ValueNotifier<List<IndexedNote>?>(null);
   final refreshing = ValueNotifier(false);
   final _byPath = SplayTreeMap<String, IndexedNote>();
+  // The published notes in path order. Replacing a saved note is a binary
+  // search and one slot, and publishing wraps the list instead of copying it,
+  // so a save costs O(log N); adding or removing notes rebuilds it on publish.
+  var _list = <IndexedNote>[];
+  var _listStale = true;
+  TaskIndex? _tasks;
   final _stamps = <String, _Stamp>{};
   Future<void>? _loaded;
   Future<void>? _scanning;
@@ -125,10 +144,8 @@ class WorkspaceIndex {
 
   void updated(String path, String source, [List<Block>? parsed]) {
     _touch(path);
-    _byPath[path] = IndexedNote(
-      NoteRef(store, path),
-      source,
-      parsed ?? parseNorg(source),
+    _put(
+      IndexedNote(NoteRef(store, path), source, parsed ?? parseNorg(source)),
     );
     _stamps.remove(path);
     if (notes.value != null) _publish();
@@ -137,14 +154,59 @@ class WorkspaceIndex {
   void removed(String path) {
     _touch(path);
     _stamps.remove(path);
-    if (_byPath.remove(path) != null && notes.value != null) _publish();
+    if (_drop(path) && notes.value != null) _publish();
   }
 
-  void _publish() => notes.value = List.unmodifiable(_byPath.values);
+  // The tasks for a day, kept up to date as notes change; built on first use
+  // and again when the day changes, since relative dates move with it.
+  TaskIndex tasksFor(DateTime now) {
+    final day = DateTime(now.year, now.month, now.day);
+    if (_tasks case final tasks? when tasks.day == day) return tasks;
+    return _tasks = TaskIndex(day, _byPath.values);
+  }
 
-  void _add(_Cached note, List<Block> blocks) {
+  void _put(IndexedNote note) {
+    final path = note.ref.path;
+    final replacing = _byPath.containsKey(path);
+    _byPath[path] = note;
+    _tasks?.add(note);
+    if (!replacing || _listStale) {
+      _listStale = true;
+      return;
+    }
+    var low = 0;
+    var high = _list.length - 1;
+    while (low <= high) {
+      final middle = (low + high) >> 1;
+      final order = _list[middle].ref.path.compareTo(path);
+      if (order == 0) {
+        _list[middle] = note;
+        return;
+      }
+      order < 0 ? low = middle + 1 : high = middle - 1;
+    }
+    _listStale = true;
+  }
+
+  bool _drop(String path) {
+    if (_byPath.remove(path) == null) return false;
+    _tasks?.remove(path);
+    _listStale = true;
+    return true;
+  }
+
+  void _publish() {
+    if (_listStale) {
+      _list = _byPath.values.toList();
+      _listStale = false;
+    }
+    notes.value = UnmodifiableListView(_list);
+  }
+
+  void _add(_Cached note, _Parsed parsed) {
     final (path, modified, size, source) = note;
-    _byPath[path] = IndexedNote(NoteRef(store, path), source, blocks);
+    final (blocks, signature) = parsed;
+    _put(IndexedNote(NoteRef(store, path), source, blocks, signature));
     _stamps[path] = (modified, size);
   }
 
@@ -159,7 +221,7 @@ class WorkspaceIndex {
           if (!present.contains(path) && !_touched.contains(path)) path,
       ];
       for (final path in gone) {
-        _byPath.remove(path);
+        _drop(path);
         _stamps.remove(path);
       }
       final changed = [
@@ -228,8 +290,8 @@ class WorkspaceIndex {
       await file.delete();
       return;
     }
-    for (final (note, blocks) in cached) {
-      if (!_touched.contains(note.$1)) _add(note, blocks);
+    for (final (note, parsed) in cached) {
+      if (!_touched.contains(note.$1)) _add(note, parsed);
     }
     _publish();
   }
@@ -248,11 +310,14 @@ class WorkspaceIndex {
   }
 }
 
-List<List<Block>?> _parseAll(List<String?> sources) => [
-  for (final source in sources) source == null ? null : parseNorg(source),
+_Parsed _parse(String source) =>
+    (parseNorg(source), trigramSignature(source.toLowerCase()));
+
+List<_Parsed?> _parseAll(List<String?> sources) => [
+  for (final source in sources) source == null ? null : _parse(source),
 ];
 
-List<(_Cached, List<Block>)>? _decodeCache(String json) {
+List<(_Cached, _Parsed)>? _decodeCache(String json) {
   final Object? decoded;
   try {
     decoded = jsonDecode(json);
@@ -263,7 +328,7 @@ List<(_Cached, List<Block>)>? _decodeCache(String json) {
     'version': _cacheVersion,
     'notes': final List<Object?> notes,
   }) {
-    final cached = <(_Cached, List<Block>)>[];
+    final cached = <(_Cached, _Parsed)>[];
     for (final note in notes) {
       if (note case [
         final String path,
@@ -271,7 +336,7 @@ List<(_Cached, List<Block>)>? _decodeCache(String json) {
         final int? size,
         final String source,
       ]) {
-        cached.add(((path, modified, size, source), parseNorg(source)));
+        cached.add(((path, modified, size, source), _parse(source)));
       } else {
         return null;
       }

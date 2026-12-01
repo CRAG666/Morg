@@ -1,4 +1,6 @@
+import 'dart:collection';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -10,7 +12,10 @@ import 'norg/edits.dart';
 import 'norg/structure.dart';
 import 'todo_menu.dart';
 import 'workspace/index.dart';
+import 'workspace/ordered_list.dart';
 import 'workspace/store.dart';
+import 'workspace/task_index.dart';
+import 'workspace/trigrams.dart';
 import 'workspace/workspace.dart';
 
 enum FindTab { search, agenda, tasks }
@@ -33,19 +38,6 @@ class _Match {
   final IndexedNote note;
   final int line;
   final String text;
-}
-
-class _NoteTask {
-  const _NoteTask(this.note, this.task);
-  final IndexedNote note;
-  final TaskEntry task;
-}
-
-class _Dated {
-  const _Dated(this.entry, this.marker, this.date);
-  final _NoteTask entry;
-  final String marker;
-  final DateTime date;
 }
 
 int _rank(TodoStatus? status) =>
@@ -75,9 +67,24 @@ class _Query {
 
   bool matches(String text) => _contains(text, text.toLowerCase());
 
+  // Whether a text whose trigram signature this is may match: a few bit tests.
+  bool mayMatchSignature(Uint32List signature) => _alternatives.every(
+    (options) =>
+        options.any((option) => mayContain(signature, option.toLowerCase())),
+  );
+
+  // The signature decides alone when every option has a trigram to test.
+  late final _signatureDecides = _alternatives.every(
+    (options) => options.every((option) => option.length >= 3),
+  );
+
   // What a line matches, the whole note contains: notes that cannot match are
-  // skipped without scanning their lines one by one.
-  bool mayMatch(IndexedNote note) => _contains(note.source, note.lowerSource);
+  // skipped without scanning their lines, mostly by their signature.
+  bool mayMatch(IndexedNote note) =>
+      mayMatchSignature(note.signature) &&
+      (_signatureDecides || _contains(note.source, note.lowerSource));
+
+  bool get isEmpty => _alternatives.isEmpty;
 }
 
 class FindScreen extends StatefulWidget {
@@ -274,17 +281,7 @@ class _FindScreenState extends State<FindScreen> {
     );
   }
 
-  Iterable<_NoteTask> _tasks(List<IndexedNote> notes) sync* {
-    final search = _Query(_query.text);
-    for (final note in notes) {
-      for (final task in note.tasks) {
-        if (search.matches(task.title)) yield _NoteTask(note, task);
-      }
-    }
-  }
-
-  Widget _taskTile(_NoteTask entry, {String? date}) {
-    final _NoteTask(:note, :task) = entry;
+  Widget _taskTile(IndexedNote note, TaskEntry task, {String? date}) {
     final status = task.status;
     final details = [
       note.title,
@@ -324,20 +321,46 @@ class _FindScreenState extends State<FindScreen> {
     );
   }
 
+  // Notes whose task titles may match the query, by their task signature.
+  Iterable<IndexedNote> _taskCandidates(
+    List<IndexedNote> notes,
+    _Query search,
+  ) => notes.where((note) => search.mayMatchSignature(note.taskSignature));
+
   Widget _taskList(List<IndexedNote> notes) {
-    final today = DateTime.now();
-    final far = DateTime(9999);
-    // Sort keys computed once per task, not per comparison.
-    final keyed = [
-      for (final entry in _tasks(notes))
-        if (_statuses.contains(entry.task.status))
-          (
-            _rank(entry.task.status),
-            entry.task.date('<', today: today) ?? far,
-            entry,
-          ),
-    ]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2.compareTo(b.$2));
-    final tasks = [for (final (_, _, entry) in keyed) entry];
+    final index = _index.tasksFor(DateTime.now());
+    final search = _Query(_query.text);
+    final lists = [
+      for (final status in _statusOrder)
+        if (_statuses.contains(status)) index.byStatus[status]!,
+    ];
+    // Without a query the rows are the per-status lists in turn: O(statuses +
+    // log T) per row. With one, only the candidate notes' tasks are sorted.
+    final List<TaskItem>? matched = search.isEmpty
+        ? null
+        : ([
+            for (final note in _taskCandidates(notes, search))
+              for (final item in index.entriesOf(note.ref.path).$1)
+                if (_statuses.contains(item.task.status) &&
+                    search.matches(item.task.title))
+                  item,
+          ]..sort((a, b) {
+            final byStatus = _rank(a.task.status) - _rank(b.task.status);
+            return byStatus != 0 ? byStatus : compareTasks(a, b);
+          }));
+    final count =
+        matched?.length ??
+        lists.fold<int>(0, (total, list) => total + list.length);
+    TaskItem itemAt(int position) {
+      if (matched != null) return matched[position];
+      var offset = position;
+      for (final list in lists) {
+        if (offset < list.length) return list[offset];
+        offset -= list.length;
+      }
+      throw RangeError.index(position, lists, 'position');
+    }
+
     return Column(
       children: [
         SizedBox(
@@ -366,18 +389,21 @@ class _FindScreenState extends State<FindScreen> {
           ),
         ),
         Expanded(
-          child: tasks.isEmpty
+          child: count == 0
               ? _empty()
               : ListView.builder(
-                  itemCount: tasks.length,
-                  itemBuilder: (context, index) => _taskTile(tasks[index]),
+                  itemCount: count,
+                  itemBuilder: (context, position) {
+                    final item = itemAt(position);
+                    return _taskTile(item.note, item.task);
+                  },
                 ),
         ),
       ],
     );
   }
 
-  String _dateLabel(_Dated dated) {
+  String _dateLabel(DatedItem dated) {
     final l10n = context.l10n;
     final day = formatWhen(context, dated.date);
     return switch (dated.marker) {
@@ -399,21 +425,30 @@ class _FindScreenState extends State<FindScreen> {
 
   Widget _agenda(List<IndexedNote> notes) {
     final today = DateUtils.dateOnly(DateTime.now());
-    final dated = [
-      for (final entry in _tasks(notes))
-        if (!_closed.contains(entry.task.status))
-          for (final marker in dateMarkers)
-            if (entry.task.date(marker, today: today) case final date?)
-              _Dated(entry, marker, date),
-    ]..sort((a, b) => a.date.compareTo(b.date));
-    final overdue = [
-      for (final item in dated)
-        if (item.marker == '<' && item.date.isBefore(today)) item,
-    ];
-    final upcoming = [
-      for (final item in dated)
-        if (!item.date.isBefore(today)) item,
-    ];
+    final index = _index.tasksFor(today);
+    final search = _Query(_query.text);
+    // Without a query the rows come straight from the sorted overdue and
+    // upcoming lists, O(log T) each; with one, only candidates are sorted.
+    final List<DatedItem> overdue;
+    final List<DatedItem> upcoming;
+    if (search.isEmpty) {
+      overdue = _SortedView(index.overdue);
+      upcoming = _SortedView(index.upcoming);
+    } else {
+      final matched = [
+        for (final note in _taskCandidates(notes, search))
+          for (final item in index.entriesOf(note.ref.path).$2)
+            if (search.matches(item.task.title)) item,
+      ]..sort(compareDated);
+      overdue = [
+        for (final item in matched)
+          if (item.date.isBefore(today)) item,
+      ];
+      upcoming = [
+        for (final item in matched)
+          if (!item.date.isBefore(today)) item,
+      ];
+    }
     if (overdue.isEmpty && upcoming.isEmpty) {
       return Center(
         child: Padding(
@@ -429,26 +464,52 @@ class _FindScreenState extends State<FindScreen> {
         style: Theme.of(context).textTheme.titleSmall?.copyWith(color: color),
       ),
     );
-    // Rows are described first and built only when scrolled into view.
-    final rows = <Widget Function()>[
-      if (overdue.isNotEmpty) ...[
-        () => header(
-          context.l10n.overdue,
-          color: Theme.of(context).colorScheme.error,
-        ),
-        for (final item in overdue)
-          () => _taskTile(item.entry, date: _dateLabel(item)),
-      ],
-      for (final (index, item) in upcoming.indexed) ...[
-        if (index == 0 ||
-            !DateUtils.isSameDay(upcoming[index - 1].date, item.date))
-          () => header(_dayHeader(item.date, today)),
-        () => _taskTile(item.entry, date: _dateLabel(item)),
-      ],
-    ];
+    Widget tile(DatedItem item) =>
+        _taskTile(item.note, item.task, date: _dateLabel(item));
+    // A day's header is drawn with its first task, so the row count is known
+    // without walking the list and each row needs only its neighbour.
+    final overdueRows = overdue.isEmpty ? 0 : overdue.length + 1;
     return ListView.builder(
-      itemCount: rows.length,
-      itemBuilder: (context, index) => rows[index](),
+      itemCount: overdueRows + upcoming.length,
+      itemBuilder: (context, row) {
+        if (row < overdueRows) {
+          return row == 0
+              ? header(
+                  context.l10n.overdue,
+                  color: Theme.of(context).colorScheme.error,
+                )
+              : tile(overdue[row - 1]);
+        }
+        final position = row - overdueRows;
+        final item = upcoming[position];
+        final firstOfDay =
+            position == 0 ||
+            !DateUtils.isSameDay(upcoming[position - 1].date, item.date);
+        if (!firstOfDay) return tile(item);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [header(_dayHeader(item.date, today)), tile(item)],
+        );
+      },
     );
   }
+}
+
+// A read-only List view over an OrderedList: O(log n) indexing, no copy.
+class _SortedView<E> extends ListBase<E> {
+  _SortedView(this._items);
+
+  final OrderedList<E> _items;
+
+  @override
+  int get length => _items.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('read-only');
+
+  @override
+  E operator [](int index) => _items[index];
+
+  @override
+  void operator []=(int index, E value) => throw UnsupportedError('read-only');
 }
