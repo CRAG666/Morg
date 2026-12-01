@@ -25,19 +25,35 @@ String plainText(List<Inline> nodes) => nodes
     )
     .join();
 
+// Built on the first lookup, not when created: a note gets new targets on
+// every edit, but they are only read when a link is followed, a heading is
+// jumped to, a link is completed or an anchor is drawn. Creating them is O(1);
+// the O(blocks) pass is paid once, by the first lookup, if any.
 class DocumentTargets {
-  DocumentTargets(List<Block> blocks) {
-    _blocks(blocks);
-  }
+  DocumentTargets(this._source);
 
+  final List<Block> _source;
+  var _built = false;
   final _headings = <(int level, String title), int>{};
   final _definitions = <String, int>{};
   final _footnotes = <String, int>{};
   final _generic = <String, int>{};
   final _anchors = <String, String>{};
-  final locations = <String>[];
+  final _locations = <String>[];
+
+  void _build() {
+    if (_built) return;
+    _built = true;
+    _blocks(_source);
+  }
+
+  List<String> get locations {
+    _build();
+    return _locations;
+  }
 
   int? lineOf(String location) {
+    _build();
     final match = linkLocation.firstMatch(location);
     if (match == null) return null;
     final marker = match[1]!;
@@ -50,8 +66,10 @@ class DocumentTargets {
     };
   }
 
-  String? anchorTarget(List<Inline> description) =>
-      _anchors[comparable(plainText(description))];
+  String? anchorTarget(List<Inline> description) {
+    _build();
+    return _anchors[comparable(plainText(description))];
+  }
 
   void _remember(Map<String, int> index, String title, int line) =>
       index.putIfAbsent(comparable(title), () => line);
@@ -66,18 +84,18 @@ class DocumentTargets {
         case Heading(:final level, :final title, :final children):
           final text = plainText(title);
           _headings.putIfAbsent((level, comparable(text)), () => block.line);
-          locations.add('${'*' * level} $text');
+          _locations.add('${'*' * level} $text');
           _remember(_generic, text, block.line);
           _inlines(title, block.line);
           _blocks(children);
         case Definition(:final term, :final content):
           _remember(_definitions, plainText(term), line);
-          locations.add('\$ ${plainText(term)}');
+          _locations.add('\$ ${plainText(term)}');
           _remember(_generic, plainText(term), line);
           _blocks(content);
         case Footnote(:final title, :final content):
           _remember(_footnotes, title, line);
-          locations.add('^ $title');
+          _locations.add('^ $title');
           _remember(_generic, title, line);
           _blocks(content);
         case Paragraph(:final content):

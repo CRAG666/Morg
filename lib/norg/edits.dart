@@ -196,32 +196,36 @@ String _withSegments(
       : '$prefix(${segments.join('|')}) $rest';
 }
 
+// Walks lines with indexOf only up to the metadata (at the top of a note) and
+// replaces just the timestamp, instead of splitting and joining the note.
 String touchUpdated(String source, DateTime now) {
-  final lines = source.split('\n');
-  var start = -1;
-  for (var index = 0; index < lines.length && start < 0; index++) {
-    final tag = lines[index].trim();
-    if (tag == '@document.meta') {
-      start = index;
-    } else if (tag.startsWith('@') && tag != '@end') {
-      while (index + 1 < lines.length && lines[index + 1].trim() != '@end') {
-        index++;
+  var lineStart = 0;
+  var inMeta = false;
+  var inVerbatim = false;
+  while (true) {
+    final newline = source.indexOf('\n', lineStart);
+    final lineEnd = newline < 0 ? source.length : newline;
+    final line = source.substring(lineStart, lineEnd);
+    final tag = line.trim();
+    if (inMeta) {
+      if (tag == '@end') return source;
+      if (_updatedField.firstMatch(line) case final match?) {
+        return source.replaceRange(
+          lineStart + match.start,
+          lineStart + match.end,
+          '${match[1]}${norgTimestamp(now)}',
+        );
       }
+    } else if (inVerbatim) {
+      inVerbatim = tag != '@end';
+    } else if (tag == '@document.meta') {
+      inMeta = true;
+    } else if (tag.startsWith('@') && tag != '@end') {
+      inVerbatim = true;
     }
+    if (newline < 0) return source;
+    lineStart = newline + 1;
   }
-  if (start < 0) return source;
-  for (var index = start + 1; index < lines.length; index++) {
-    if (lines[index].trim() == '@end') break;
-    if (_updatedField.firstMatch(lines[index]) case final match?) {
-      lines[index] = lines[index].replaceRange(
-        match.start,
-        match.end,
-        '${match[1]}${norgTimestamp(now)}',
-      );
-      return lines.join('\n');
-    }
-  }
-  return source;
 }
 
 String norgTimestamp(DateTime time) {

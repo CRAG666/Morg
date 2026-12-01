@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morg/norg/ast.dart';
 import 'package:morg/norg/edits.dart';
@@ -69,5 +71,59 @@ void main() {
       startsWith('@document.meta\r\nupdated: 2026-01-02T03:04:05'),
     );
     expect(touchUpdated(source, DateTime(2026)).split('\n')[1], endsWith('\r'));
+  });
+
+  test('the updated field is found as by scanning every line', () {
+    String reference(String source, DateTime now) {
+      final lines = source.split('\n');
+      var start = -1;
+      for (var index = 0; index < lines.length && start < 0; index++) {
+        final tag = lines[index].trim();
+        if (tag == '@document.meta') {
+          start = index;
+        } else if (tag.startsWith('@') && tag != '@end') {
+          while (index + 1 < lines.length &&
+              lines[index + 1].trim() != '@end') {
+            index++;
+          }
+        }
+      }
+      if (start < 0) return source;
+      for (var index = start + 1; index < lines.length; index++) {
+        if (lines[index].trim() == '@end') break;
+        final match = RegExp(r'^(\s*updated\s*:\s*)[^\r]*')
+            .firstMatch(lines[index]);
+        if (match != null) {
+          lines[index] = lines[index].replaceRange(
+            match.start,
+            match.end,
+            '${match[1]}${norgTimestamp(now)}',
+          );
+          return lines.join('\n');
+        }
+      }
+      return source;
+    }
+
+    const atoms = [
+      '@document.meta',
+      '@end',
+      '@code',
+      'updated: x',
+      ' updated : y\r',
+      'title: t',
+      'text',
+      '',
+      '\r',
+    ];
+    final random = Random(4);
+    final now = DateTime(2026, 1, 2, 3, 4, 5);
+    for (var round = 0; round < 20000; round++) {
+      final source = [
+        for (var i = 0; i < random.nextInt(10); i++)
+          atoms[random.nextInt(atoms.length)],
+      ].join('\n');
+      expect(touchUpdated(source, now), reference(source, now), reason: source);
+    }
   });
 }
