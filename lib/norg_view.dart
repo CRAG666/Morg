@@ -138,6 +138,7 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
   final _scrollController = ScrollController();
   final _listController = ListController();
   final _selectionFocus = FocusNode(debugLabel: 'document selection');
+  final _selectionArea = GlobalKey<SelectionAreaState>();
   List<_Row>? _rows;
 
   late DocumentStyle _style;
@@ -319,7 +320,11 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
               ),
             ),
           Expanded(
-            child: SelectionArea(focusNode: _selectionFocus, child: list),
+            child: SelectionArea(
+              key: _selectionArea,
+              focusNode: _selectionFocus,
+              child: list,
+            ),
           ),
         ],
       ),
@@ -397,10 +402,17 @@ class NorgDocumentViewState extends State<NorgDocumentView> {
                   row,
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() {
-                      _revealed = range.start;
-                      _reveals++;
-                    }),
+                    onTap: () {
+                      // The rows stop being selectable while one is edited,
+                      // which must not happen under a live selection.
+                      _selectionArea.currentState?.selectableRegion
+                        ?..hideToolbar()
+                        ..clearSelection();
+                      setState(() {
+                        _revealed = range.start;
+                        _reveals++;
+                      });
+                    },
                     child: switch (row) {
                       _HeadingRow(:final heading) => _headingTitle(heading),
                       _ItemRow(:final item, :final ordinal, :final progress) =>

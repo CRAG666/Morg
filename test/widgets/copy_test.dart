@@ -38,4 +38,19 @@ void main() {
     await tester.pump();
     expect(copied, 'Top\n(x) done task\n1. first\nSub\ntext\n');
   });
+
+  testWidgets('editing an element while text is selected', (tester) async {
+    await pumpApp(
+      tester,
+      DocumentScreen.memory('* Top\n  first text\n  ~ item\n', name: 'demo'),
+    );
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll(SelectionChangedCause.toolbar);
+    await tester.pump();
+    await tester.tap(find.textContaining('first text', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(EditableText), findsOneWidget);
+  });
 }
