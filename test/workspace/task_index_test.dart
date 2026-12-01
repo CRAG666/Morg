@@ -118,4 +118,15 @@ void main() {
       ], upcoming);
     }
   });
+
+  test('dated quote lines with the same date are both listed', () {
+    final day = DateTime(2026, 11, 30);
+    final note = _note(
+      'q.norg',
+      '> call Ana {@ 2026-12-04}\n> email Bob {@ 2026-12-04}',
+    );
+    final index = TaskIndex(day, [note]);
+    expect(index.upcoming, hasLength(note.tasks.length));
+    expect(note.tasks.length, 2);
+  });
 }

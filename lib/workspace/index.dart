@@ -127,12 +127,22 @@ class WorkspaceIndex {
   var _listStale = true;
   TaskIndex? _tasks;
   var _superseded = 0;
+  // Notes changed since the last publish; the task index follows them when the
+  // notes are published, so a screen never sees it change between its builds.
+  final _unpublished = <String>{};
+  // Notes removed in the app and not yet written to the cache log.
+  final _unsavedRemovals = <String>{};
   final _stamps = <String, _Stamp>{};
   Future<void>? _loaded;
   Future<void>? _scanning;
   final _touched = <String>{};
 
-  Future<void> load() => _loaded ??= _loadCache();
+  // A cache that cannot be read is deleted, so the index loads by scanning.
+  Future<void> load() => _loaded ??= _loadCache().catchError((Object _) async {
+    if (await _cacheFile() case final file? when await file.exists()) {
+      await file.delete();
+    }
+  }, test: (error) => error is FileSystemException || error is FormatException);
 
   // Marked as scanning from the call on, so edits made while the cache loads are kept too.
   Future<void> refresh() => _scanning ??= () async {
@@ -149,6 +159,7 @@ class WorkspaceIndex {
 
   void updated(String path, String source, [List<Block>? parsed]) {
     _touch(path);
+    _unsavedRemovals.remove(path);
     _put(
       IndexedNote(NoteRef(store, path), source, parsed ?? parseNorg(source)),
     );
@@ -159,6 +170,7 @@ class WorkspaceIndex {
   void removed(String path) {
     _touch(path);
     _stamps.remove(path);
+    _unsavedRemovals.add(path);
     if (_drop(path) && notes.value != null) _publish();
   }
 
@@ -167,6 +179,7 @@ class WorkspaceIndex {
   TaskIndex tasksFor(DateTime now) {
     final day = DateTime(now.year, now.month, now.day);
     if (_tasks case final tasks? when tasks.day == day) return tasks;
+    _unpublished.clear();
     return _tasks = TaskIndex(day, _byPath.values);
   }
 
@@ -174,7 +187,7 @@ class WorkspaceIndex {
     final path = note.ref.path;
     final replacing = _byPath.containsKey(path);
     _byPath[path] = note;
-    _tasks?.add(note);
+    _unpublished.add(path);
     if (!replacing || _listStale) {
       _listStale = true;
       return;
@@ -195,12 +208,23 @@ class WorkspaceIndex {
 
   bool _drop(String path) {
     if (_byPath.remove(path) == null) return false;
-    _tasks?.remove(path);
+    _unpublished.add(path);
     _listStale = true;
     return true;
   }
 
   void _publish() {
+    if (_tasks case final tasks?) {
+      for (final path in _unpublished) {
+        switch (_byPath[path]) {
+          case final note?:
+            tasks.add(note);
+          case null:
+            tasks.remove(path);
+        }
+      }
+    }
+    _unpublished.clear();
     if (_listStale) {
       _list = _byPath.values.toList();
       _listStale = false;
@@ -272,8 +296,10 @@ class WorkspaceIndex {
         }
       }
       if (unpublished || notes.value == null) _publish();
-      if (changed.isNotEmpty || gone.isNotEmpty) {
-        await _saveCache(changed, gone);
+      final removals = {...gone, ..._unsavedRemovals};
+      if (changed.isNotEmpty || removals.isNotEmpty) {
+        await _saveCache(changed, [...removals]);
+        _unsavedRemovals.clear();
       }
     } finally {
       _touched.clear();
@@ -296,15 +322,17 @@ class WorkspaceIndex {
     final legacy = File(p.setExtension(file.path, '.json'));
     if (await legacy.exists()) await legacy.delete();
     if (!await file.exists()) return;
-    final (cached, superseded) = await compute(
+    // A crash can cut the last line anywhere, even inside a UTF-8 character.
+    final (cached, superseded, torn) = await compute(
       _decodeCache,
-      await file.readAsString(),
+      utf8.decode(await file.readAsBytes(), allowMalformed: true),
     );
     if (cached == null) {
       await file.delete();
       return;
     }
-    _superseded = superseded;
+    // Lines appended after a torn one are unreadable: rewrite on the next save.
+    _superseded = torn ? 1 << 30 : superseded;
     for (final (note, parsed) in cached) {
       if (!_touched.contains(note.$1)) _add(note, parsed);
     }
@@ -354,16 +382,21 @@ List<_Parsed?> _parseAll(List<String?> sources) => [
 // Replays the log: a later line for a path replaces an earlier one, a
 // one-element line removes it. A torn last line (cut short by a crash) ends
 // the replay with what was read before it. Also counts superseded lines.
-(List<(_Cached, _Parsed)>?, int) _decodeCache(String log) {
+// Replays the log: a later line for a path replaces an earlier one, a
+// one-element line removes it. A torn line (cut short by a crash) ends the
+// replay with what was read before it. Also counts superseded lines.
+(List<(_Cached, _Parsed)>?, int, bool) _decodeCache(String log) {
   final lines = const LineSplitter().convert(log);
-  if (lines.isEmpty || lines.first != _cacheHeader) return (null, 0);
+  if (lines.isEmpty || lines.first != _cacheHeader) return (null, 0, false);
   final notes = <String, _Cached>{};
   var entries = 0;
+  var torn = false;
   for (final line in lines.skip(1)) {
     final Object? decoded;
     try {
       decoded = jsonDecode(line);
     } on FormatException {
+      torn = true;
       break;
     }
     entries++;
@@ -378,12 +411,13 @@ List<_Parsed?> _parseAll(List<String?> sources) => [
       ]:
         notes[path] = (path, modified, size, source);
       default:
-        return (null, 0);
+        return (null, 0, false);
     }
   }
   return (
     [for (final note in notes.values) (note, _parse(note.$4))],
     entries - notes.length,
+    torn,
   );
 }
 

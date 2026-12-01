@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -13,10 +15,13 @@ class CountingStore extends LocalStore {
 
   var reads = 0;
   final unreadable = <String>{};
+  // Holds reads back while set, as a slow cloud folder would.
+  Completer<void>? gate;
 
   @override
-  Future<Uint8List> readBytes(String path) {
+  Future<Uint8List> readBytes(String path) async {
     reads++;
+    await gate?.future;
     if (unreadable.contains(path)) {
       throw FileSystemException('Not available offline', path);
     }
@@ -186,6 +191,53 @@ void main() {
       expect(reopened.notes.value, hasLength(12));
     });
 
+    test('a log cut inside a multi-byte character still loads', () async {
+      await index.refresh();
+      final bytes = utf8.encode('["folder0/note0.norg", 1, 2, "* Tarea ú');
+      (await log()).writeAsBytesSync(
+        bytes.sublist(0, bytes.length - 1),
+        mode: FileMode.append,
+      );
+      final reopened = reopen();
+      await reopened.load();
+      expect(reopened.notes.value, hasLength(12));
+      await reopened.refresh();
+      expect(reopened.notes.value, hasLength(12));
+    });
+
+    test('changes saved after a torn line are kept', () async {
+      await index.refresh();
+      (await log()).writeAsStringSync('["torn', mode: FileMode.append);
+      final restarted = reopen();
+      await restarted.load();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      File('${root.path}/folder0/note0.norg').writeAsStringSync('* After\n');
+      await restarted.refresh();
+      final reopened = reopen();
+      await reopened.load();
+      expect(
+        reopened.notes.value!
+            .firstWhere((note) => note.ref.path == 'folder0/note0.norg')
+            .title,
+        'After',
+      );
+    });
+
+    test(
+      'a note deleted in the app does not come back from the cache',
+      () async {
+        await index.refresh();
+        File('${root.path}/folder2/note2.norg').deleteSync();
+        index.removed('folder2/note2.norg');
+        await index.refresh();
+        final reopened = reopen();
+        await reopened.load();
+        expect({
+          for (final note in reopened.notes.value!) note.ref.path,
+        }, isNot(contains('folder2/note2.norg')));
+      },
+    );
+
     test(
       'the log is compacted once superseded lines outnumber notes',
       () async {
@@ -208,5 +260,26 @@ void main() {
         );
       },
     );
+  });
+
+  test('tasks change only when the index publishes', () async {
+    await index.refresh();
+    final tasks = index.tasksFor(DateTime(2026, 11, 30));
+    int count() => tasks.byStatus.values.fold<int>(
+      0,
+      (total, list) => total + list.length,
+    );
+    final before = count();
+    store.gate = Completer<void>();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    File('${root.path}/folder0/note0.norg')
+        .writeAsStringSync('* (-) Changed\n');
+    File('${root.path}/folder1/note1.norg').deleteSync();
+    final scan = index.refresh();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(count(), before);
+    store.gate!.complete();
+    await scan;
+    expect(count(), before - 1);
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
@@ -57,7 +58,8 @@ class ErrorLog {
     try {
       if (await file.exists() && await file.length() + entry.length > _limit) {
         final text = await file.readAsString();
-        final cut = text.indexOf(separator, text.length - _limit ~/ 2);
+        // The limit is in bytes and the text in characters: never start before 0.
+        final cut = text.indexOf(separator, max(0, text.length - _limit ~/ 2));
         await file.writeAsString(
           cut < 0 ? '' : text.substring(cut + separator.length),
           flush: true,

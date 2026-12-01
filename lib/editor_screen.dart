@@ -7,11 +7,27 @@ import 'dialogs.dart';
 import 'l10n/l10n.dart';
 import 'source_editor.dart';
 
-// Enter continues list and quote items as in the inline editor; re_editor
-// already carries the line's indentation over.
+// Up to this many lines the whole file is a TextField, which keeps the
+// keyboard's autocorrect, suggestions and capitalization; a keystroke there
+// lays out the whole text, O(n), cheap at this size. Longer files use
+// re_editor, which lays out only the visible lines, O(line + visible).
+const _largeFile = 2000;
+
+// Enter continues list and quote items as in the inline editor. The new line
+// is written whole (indentation included, tabs too), as the TextField does.
 class _NorgLines extends CodeLineEditingControllerDelegate {
   _NorgLines(String text)
-    : super(delegate: CodeLineEditingController.fromText(text));
+    : super(
+        delegate: CodeLineEditingController.fromText(
+          text,
+          // re_editor splits on any line break; joining keeps the note's.
+          CodeLineOptions(
+            lineBreak: text.contains('\r\n')
+                ? TextLineBreak.crlf
+                : TextLineBreak.lf,
+          ),
+        ),
+      );
 
   @override
   void applyNewLine() {
@@ -20,8 +36,10 @@ class _NorgLines extends CodeLineEditingControllerDelegate {
     final index = selection.extentIndex;
     final line = codeLines[index].text;
     final offset = selection.extentOffset;
-    final before = line.substring(0, offset);
-    final prefix = listContinuation(before, line.substring(offset));
+    final prefix = listContinuation(
+      line.substring(0, offset),
+      line.substring(offset),
+    );
     if (prefix == null) return super.applyNewLine();
     if (prefix.isEmpty) {
       replaceSelection(
@@ -35,10 +53,7 @@ class _NorgLines extends CodeLineEditingControllerDelegate {
       );
       return;
     }
-    super.applyNewLine();
-    replaceSelection(
-      prefix.substring(before.length - before.trimLeft().length),
-    );
+    replaceSelection('\n$prefix');
   }
 }
 
@@ -85,10 +100,6 @@ final _toolbar = MobileSelectionToolbarController(
       },
 );
 
-// The whole file in re_editor, which keeps text in segments of lines and lays
-// out only the visible ones: a keystroke costs O(line + visible lines), not
-// O(file) as a TextField over the whole text did. The text is joined only to
-// save, and "unsaved" compares the lines object, O(1) per keystroke.
 class EditorScreen extends StatefulWidget {
   const EditorScreen({
     super.key,
@@ -108,35 +119,47 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  late final _controller = _NorgLines(widget.source);
-  late CodeLines _saved = _controller.codeLines;
+  late final _large = '\n'.allMatches(widget.source).length >= _largeFile;
+  late final _field = _large
+      ? null
+      : TextEditingController(text: widget.source);
+  late final _lines = _large ? _NorgLines(widget.source) : null;
+  // What was saved: the text for the TextField; for re_editor the lines
+  // object, so "unsaved" is an O(1) identity check per keystroke.
+  late Object _saved;
   var _saving = false;
   // Only the title and save button follow it, so a keystroke does not rebuild the screen.
   final _dirty = ValueNotifier(false);
 
+  Listenable get _changes => (_field ?? _lines)!;
+
+  Object get _version => _field?.text ?? _lines!.codeLines;
+
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_updateDirty);
+    _saved = _version;
+    _changes.addListener(_updateDirty);
   }
 
   void _updateDirty() =>
-      _dirty.value = !identical(_controller.codeLines, _saved);
+      _dirty.value = _large ? !identical(_version, _saved) : _version != _saved;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _field?.dispose();
+    _lines?.dispose();
     _dirty.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final lines = _controller.codeLines;
+    final version = _version;
     try {
-      await widget.onSave(_controller.text);
+      await widget.onSave(_field?.text ?? _lines!.text);
       if (mounted) {
-        setState(() => _saved = lines);
+        setState(() => _saved = version);
         _updateDirty();
       }
     } on FileSystemException catch (error) {
@@ -160,17 +183,19 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Caret? _caret() {
-    final selection = _controller.selection;
+    final lines = _lines!;
+    final selection = lines.selection;
     if (!selection.isCollapsed) return null;
     return (
-      line: _controller.codeLines[selection.extentIndex].text,
+      line: lines.codeLines[selection.extentIndex].text,
       offset: selection.extentOffset,
     );
   }
 
   void _replace(int start, int end, String text, int cursorAfter) {
-    final index = _controller.selection.extentIndex;
-    _controller
+    final lines = _lines!;
+    final index = lines.selection.extentIndex;
+    lines
       ..replaceSelection(
         text,
         CodeLineSelection(
@@ -186,61 +211,93 @@ class _EditorScreenState extends State<EditorScreen> {
       );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return ValueListenableBuilder(
-      valueListenable: _dirty,
-      builder: (context, dirty, body) => PopScope(
-        canPop: !dirty,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _confirmDiscard();
-        },
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(dirty ? '${widget.title} •' : widget.title),
-            actions: [
-              IconButton(
-                tooltip: context.l10n.save,
-                onPressed: dirty && !_saving ? _save : null,
-                icon: const Icon(Icons.save),
-              ),
-            ],
+  Widget _textField(TextEditingController field) => Column(
+    children: [
+      if (widget.completions case final completions?)
+        CompletionBar.forText(controller: field, completions: completions),
+      Expanded(
+        child: TextField(
+          controller: field,
+          expands: true,
+          maxLines: null,
+          keyboardType: TextInputType.multiline,
+          inputFormatters: const [ListContinuation()],
+          style: Theme.of(context).textTheme.bodyMedium,
+          decoration: const InputDecoration(
+            border: InputBorder.none,
+            contentPadding: EdgeInsets.all(12),
           ),
-          body: body,
         ),
       ),
-      child: Column(
-        children: [
-          Expanded(
-            child: CodeEditor(
-              controller: _controller,
-              toolbarController: _toolbar,
-              wordWrap: true,
-              padding: const EdgeInsets.all(12),
-              style: CodeEditorStyle(
-                fontSize: theme.textTheme.bodyMedium?.fontSize,
-                fontFamily: 'JetBrainsMono',
-                fontFamilyFallback: const ['SymbolsNerdFontMono'],
-                textColor: colors.onSurface,
-                backgroundColor: colors.surface,
-                cursorColor: colors.primary,
-                selectionColor: colors.primary.withValues(alpha: 0.3),
-              ),
+    ],
+  );
+
+  Widget _codeEditor(_NorgLines lines) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      children: [
+        Expanded(
+          child: CodeEditor(
+            controller: lines,
+            toolbarController: _toolbar,
+            wordWrap: true,
+            // Pairing quotes and brackets would double them in prose and JSON.
+            autocompleteSymbols: false,
+            padding: const EdgeInsets.all(12),
+            style: CodeEditorStyle(
+              fontSize: theme.textTheme.bodyMedium?.fontSize,
+              fontFamily: 'JetBrainsMono',
+              fontFamilyFallback: const ['SymbolsNerdFontMono'],
+              textColor: colors.onSurface,
+              backgroundColor: colors.surface,
+              cursorColor: colors.primary,
+              selectionColor: colors.primary.withValues(alpha: 0.3),
             ),
           ),
-          // Below the editor, just above the keyboard; built after the editor,
-          // which notifies its controller's listeners while it is set up.
-          if (widget.completions case final completions?)
-            CompletionBar(
-              listenable: _controller,
+        ),
+        // Below the editor, just above the keyboard: built after the editor,
+        // which notifies its controller's listeners while it is set up, and
+        // inside its tap region, so picking a link keeps the keyboard open.
+        if (widget.completions case final completions?)
+          CodeEditorTapRegion(
+            child: CompletionBar(
+              listenable: lines,
               caret: _caret,
               replace: _replace,
               completions: completions,
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _dirty,
+    builder: (context, dirty, body) => PopScope(
+      canPop: !dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmDiscard();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(dirty ? '${widget.title} •' : widget.title),
+          actions: [
+            IconButton(
+              tooltip: context.l10n.save,
+              onPressed: dirty && !_saving ? _save : null,
+              icon: const Icon(Icons.save),
+            ),
+          ],
+        ),
+        body: body,
+      ),
+    ),
+    child: switch ((_field, _lines)) {
+      (final field?, _) => _textField(field),
+      (_, final lines?) => _codeEditor(lines),
+      _ => const SizedBox.shrink(),
+    },
+  );
 }

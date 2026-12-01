@@ -176,7 +176,9 @@ int? _firstBlockLevel(List<String> lines, int start) {
 }
 
 SourceRange _shift(SourceRange range, int delta) =>
-    SourceRange(range.start + delta, range.end + delta);
+    identical(range, SourceRange.empty)
+    ? range
+    : SourceRange(range.start + delta, range.end + delta);
 
 Block _shifted(Block block, int delta) {
   List<Block> all(List<Block> blocks) => [

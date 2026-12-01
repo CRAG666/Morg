@@ -4,20 +4,24 @@ import 'index.dart';
 import 'ordered_list.dart';
 
 class TaskItem {
-  TaskItem(this.note, this.task, this.due);
+  TaskItem(this.note, this.task, this.due, this.order);
 
   final IndexedNote note;
   final TaskEntry task;
   final DateTime due;
+  // The task's position among its note's tasks: two tasks can share a line
+  // (every dated line of a quote block reports the block's line).
+  final int order;
 }
 
 class DatedItem {
-  DatedItem(this.note, this.task, this.marker, this.date);
+  DatedItem(this.note, this.task, this.marker, this.date, this.order);
 
   final IndexedNote note;
   final TaskEntry task;
   final String marker;
   final DateTime date;
+  final int order;
 }
 
 final _far = DateTime(9999);
@@ -29,16 +33,18 @@ int _byPlace(IndexedNote a, int lineA, IndexedNote b, int lineB) {
 
 int compareTasks(TaskItem a, TaskItem b) {
   final byDue = a.due.compareTo(b.due);
-  return byDue != 0
-      ? byDue
-      : _byPlace(a.note, a.task.line, b.note, b.task.line);
+  if (byDue != 0) return byDue;
+  final byPlace = _byPlace(a.note, a.task.line, b.note, b.task.line);
+  return byPlace != 0 ? byPlace : a.order - b.order;
 }
 
 int compareDated(DatedItem a, DatedItem b) {
   final byDate = a.date.compareTo(b.date);
   if (byDate != 0) return byDate;
   final byPlace = _byPlace(a.note, a.task.line, b.note, b.task.line);
-  return byPlace != 0 ? byPlace : a.marker.compareTo(b.marker);
+  if (byPlace != 0) return byPlace;
+  final byOrder = a.order - b.order;
+  return byOrder != 0 ? byOrder : a.marker.compareTo(b.marker);
 }
 
 // The workspace's tasks kept sorted as notes change, for one day (relative
@@ -65,17 +71,17 @@ class TaskIndex {
 
   (List<TaskItem>, List<DatedItem>) itemsOf(IndexedNote note) => (
     [
-      for (final task in note.tasks)
+      for (final (order, task) in note.tasks.indexed)
         if (task.status != null)
-          TaskItem(note, task, task.date('<', today: day) ?? _far),
+          TaskItem(note, task, task.date('<', today: day) ?? _far, order),
     ],
     [
-      for (final task in note.tasks)
+      for (final (order, task) in note.tasks.indexed)
         if (!closed.contains(task.status))
           for (final marker in dateMarkers)
             if (task.date(marker, today: day) case final date?)
               if (!date.isBefore(day) || marker == '<')
-                DatedItem(note, task, marker, date),
+                DatedItem(note, task, marker, date, order),
     ],
   );
 

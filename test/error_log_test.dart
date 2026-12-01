@@ -72,4 +72,11 @@ void main() {
     expect(entries.first, contains('uncaught\nBad state: tap'));
     expect(entries.last, contains('widgets library: building Row'));
   });
+
+  test('a log of mostly multi-byte text keeps recording', () async {
+    log.file!.writeAsStringSync('${'€' * 90000}${ErrorLog.separator}');
+    log.record(StateError('after'), null, context: 'c');
+    final entries = await log.entries();
+    expect(entries.first, contains('Bad state: after'));
+  });
 }

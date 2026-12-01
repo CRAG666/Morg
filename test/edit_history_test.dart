@@ -50,4 +50,15 @@ void main() {
       ['c' * 10, 'b' * 10, 'a' * 10],
     );
   });
+
+  test('a new edit drops the redo steps before trimming undo', () {
+    final history = EditHistory(maxCharacters: 10);
+    history
+      ..record('aaaa')
+      ..record('bbbb');
+    history.undo('cccc');
+    history.record('bbbb');
+    expect(history.undo('dddd'), 'bbbb');
+    expect(history.undo('bbbb'), 'aaaa');
+  });
 }

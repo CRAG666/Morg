@@ -17,9 +17,9 @@ class EditHistory {
   bool get canRedo => _redo.isNotEmpty;
 
   void record(String previous) {
-    _push(previous);
     _characters -= _redo.fold(0, (total, version) => total + version.length);
     _redo.clear();
+    _push(previous);
   }
 
   String? undo(String current) {

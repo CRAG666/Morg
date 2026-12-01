@@ -95,6 +95,8 @@ const _atoms = [
   'void f() {}',
   '@end',
   '|group g',
+  '|comment',
+  'a comment',
   '|end',
   '|example',
   '@document.meta',

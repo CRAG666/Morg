@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morg/document_screen.dart';
 import 'package:morg/workspace/store.dart';
-import 'package:re_editor/re_editor.dart';
 
 import '../helpers.dart';
 
@@ -144,8 +143,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Edit'));
     await settle(tester);
-    final editor = tester.widget<CodeEditor>(find.byType(CodeEditor));
-    expect(editor.controller!.text, contains('(x) Alpha'));
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, contains('(x) Alpha'));
   });
 
   testWidgets('an inline edit whose save fails after Back is reported', (
